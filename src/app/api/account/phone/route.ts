@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { exec, queryOne } from "@/lib/server/db";
 import { rateLimit } from "@/lib/server/auth";
 import { sendOtpSms } from "@/lib/server/sms";
-import { consumeToken, createToken, getUser, normPhone, publicUser, type User } from "@/lib/server/users";
+import { consumeToken, createToken, getUser, impersonatedBy, normPhone, publicUser, type User } from "@/lib/server/users";
 
 /**
  * Add / verify the signed-in user's mobile number with an OTP.
@@ -14,6 +14,7 @@ import { consumeToken, createToken, getUser, normPhone, publicUser, type User } 
  * payments move into this account — the OTP proves the person owns that number.
  */
 export async function POST(req: Request) {
+  if (await impersonatedBy()) return Response.json({ error: "Admins can't change the owner's login details. Ask the owner to do this." }, { status: 403 });
   const notHere = await mainSiteOnly(); // account changes only on vishnuit.co.in, never from a store's own domain
   if (notHere) return notHere;
   const u = await getUser();

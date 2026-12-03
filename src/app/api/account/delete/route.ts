@@ -1,7 +1,7 @@
 import { mainSiteOnly } from "@/lib/server/hosts";
 import { exec, queryOne } from "@/lib/server/db";
 import { deleteObject, payeePath, s3Configured } from "@/lib/server/s3";
-import { endSession, getUser } from "@/lib/server/users";
+import { endSession, getUser, impersonatedBy } from "@/lib/server/users";
 
 const OPEN = "status NOT IN ('delivered','cancelled','returned')";
 
@@ -11,6 +11,7 @@ const OPEN = "status NOT IN ('delivered','cancelled','returned')";
  * (GST & Income-tax law), but no longer link to a name, email, phone, photo or login.
  */
 export async function POST(req: Request) {
+  if (await impersonatedBy()) return Response.json({ error: "Admins can't change the owner's login details. Ask the owner to do this." }, { status: 403 });
   const notHere = await mainSiteOnly();
   if (notHere) return notHere;
   const u = await getUser();

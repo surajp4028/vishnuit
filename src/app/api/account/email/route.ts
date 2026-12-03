@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { exec, queryOne } from "@/lib/server/db";
 import { rateLimit } from "@/lib/server/auth";
 import { sendMail } from "@/lib/server/mail";
-import { consumeToken, createToken, getUser, normEmail, publicUser } from "@/lib/server/users";
+import { consumeToken, createToken, getUser, impersonatedBy, normEmail, publicUser } from "@/lib/server/users";
 
 /**
  * Change the signed-in user's email — only after a code sent to the NEW address is confirmed.
@@ -12,6 +12,7 @@ import { consumeToken, createToken, getUser, normEmail, publicUser } from "@/lib
  *  { action: "send", email } · { action: "verify", email, code }
  */
 export async function POST(req: Request) {
+  if (await impersonatedBy()) return Response.json({ error: "Admins can't change the owner's login details. Ask the owner to do this." }, { status: 403 });
   const notHere = await mainSiteOnly(); // account changes only on vishnuit.co.in, never from a store's own domain
   if (notHere) return notHere;
   const u = await getUser();

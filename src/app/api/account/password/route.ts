@@ -1,9 +1,10 @@
 import { mainSiteOnly } from "@/lib/server/hosts";
 import { exec, queryOne } from "@/lib/server/db";
-import { checkPassword, getUser, hashPassword, startSession, type User } from "@/lib/server/users";
+import { checkPassword, getUser, impersonatedBy, hashPassword, startSession, type User } from "@/lib/server/users";
 
 /** Change (or set, for OTP / Pay Now accounts) the password. */
 export async function POST(req: Request) {
+  if (await impersonatedBy()) return Response.json({ error: "Admins can't change the owner's login details. Ask the owner to do this." }, { status: 403 });
   const notHere = await mainSiteOnly(); // account changes only on vishnuit.co.in, never from a store's own domain
   if (notHere) return notHere;
   const u = await getUser();

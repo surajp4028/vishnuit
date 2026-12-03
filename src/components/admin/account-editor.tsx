@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ExternalLink, Loader2, Settings2, X } from "lucide-react";
+import { ExternalLink, Loader2, LogIn, Settings2, X } from "lucide-react";
 import { inputCls } from "@/components/admin/fields";
 import { adminDate, adminINR } from "@/components/admin/fmt";
 import { DomainManager } from "@/components/seller/domain";
@@ -152,6 +152,25 @@ function useDetail<T>(url: string, open: boolean) {
   const load = useCallback(() => { setErr(""); api<T>(url).then(setData, (e: Error) => setErr(e.message)); }, [url]);
   useEffect(() => { if (open) load(); }, [open, load]);
   return { data, setData, err, load };
+}
+
+/** Admin "Login as store": opens this store's seller panel as the owner (2-hour admin session). */
+export function StoreLoginAs({ id, name }: { id: number; name: string }) {
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    if (!confirm(`Log in to "${name}" as the owner? You can add products and manage orders on their behalf for 2 hours. Your own customer login in this browser (if any) will be signed out.`)) return;
+    setBusy(true);
+    try {
+      const r = await api<{ url: string }>(`/api/admin/stores/${id}/login-as`, { method: "POST" });
+      window.location.href = r.url;
+    } catch (e) { alert((e as Error).message); }
+    setBusy(false);
+  }
+  return (
+    <button onClick={go} disabled={busy} className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline disabled:opacity-50">
+      {busy ? <Loader2 className="size-3 animate-spin" /> : <LogIn className="size-3" />} Login as store
+    </button>
+  );
 }
 
 const ManageBtn = ({ onClick }: { onClick: () => void }) => (

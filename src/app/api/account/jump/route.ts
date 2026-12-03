@@ -1,7 +1,7 @@
 import { safeNextPath } from "@/lib/safe-next";
 import { randomBytes } from "node:crypto";
 import { getStoreForUser } from "@/lib/server/catalog";
-import { createToken, getUser } from "@/lib/server/users";
+import { createToken, getUser, impersonatedBy } from "@/lib/server/users";
 import { isMainHost, mainSiteUrl, storeOrigin } from "@/lib/server/domains";
 
 /**
@@ -17,6 +17,8 @@ export async function GET(req: Request) {
   const here = (req.headers.get("host") ?? url.host).toLowerCase();
   const u = await getUser();
   if (!u) return Response.redirect(`${url.protocol}//${here}/login?next=${encodeURIComponent(next)}`, 302);
+  // Admin "login as store" stays on vishnuit.co.in — it is never carried to the seller's own domain.
+  if (await impersonatedBy()) return Response.redirect(`${mainSiteUrl()}${next}`, 302);
 
   let target: string | null = null; // host[:port] to land on
   let origin = "";

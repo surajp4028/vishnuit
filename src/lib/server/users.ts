@@ -13,6 +13,7 @@ export type User = {
 
 const COOKIE = "vit_user";
 const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+const IMP_AGE = 60 * 60 * 2; // admin "login as store": 2 hours
 
 function secret() {
   const s = process.env.AUTH_SECRET;
@@ -89,15 +90,31 @@ export async function findOrCreateUser(input: { name?: string; email?: string | 
  * A cookie issued on a seller's domain is useless anywhere else — so a seller who controls their
  * domain's DNS can't take a shopper's login and use it on vishnuit.co.in or another store.
  */
-export async function startSession(u: Pick<User, "id" | "session_ver">) {
-  const payload = Buffer.from(JSON.stringify({ i: u.id, v: u.session_ver, x: Date.now() + MAX_AGE * 1000, h: await currentSite() })).toString("base64url");
+export async function startSession(u: Pick<User, "id" | "session_ver">, opts?: { asAdmin?: number }) {
+  // Admin "login as store": short session, marked with the admin's id, and the seller's last_login is left alone.
+  const age = opts?.asAdmin ? IMP_AGE : MAX_AGE;
+  const payload = Buffer.from(JSON.stringify({ i: u.id, v: u.session_ver, x: Date.now() + age * 1000, h: await currentSite(), ...(opts?.asAdmin ? { a: opts.asAdmin } : {}) })).toString("base64url");
   (await cookies()).set(COOKIE, `${payload}.${sign(payload)}`, {
-    httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: MAX_AGE,
+    httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: age,
   });
-  await exec("UPDATE users SET last_login=NOW() WHERE id=?", [u.id]).catch(() => {});
+  if (!opts?.asAdmin) await exec("UPDATE users SET last_login=NOW() WHERE id=?", [u.id]).catch(() => {});
 }
 export async function endSession() {
   (await cookies()).delete(COOKIE);
+}
+/** The admin id when this session is an admin acting as the seller ("login as store"), else null. */
+export async function impersonatedBy(): Promise<number | null> {
+  const raw = (await cookies()).get(COOKIE)?.value;
+  const [payload, sig] = (raw ?? "").split(".");
+  if (!payload || !sig) return null;
+  const want = sign(payload);
+  if (sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  try {
+    const a = (JSON.parse(Buffer.from(payload, "base64url").toString()) as { a?: number }).a;
+    return typeof a === "number" ? a : null;
+  } catch {
+    return null;
+  }
 }
 export async function getUser(): Promise<User | null> {
   const raw = (await cookies()).get(COOKIE)?.value;

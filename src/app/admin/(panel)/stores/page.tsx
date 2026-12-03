@@ -3,7 +3,7 @@ import { query } from "@/lib/server/db";
 import Link from "next/link";
 import { effectivePlan, getCatalogConfig, type PlanKey } from "@/lib/server/catalog";
 import { StoreRowEdit } from "@/components/admin/store-row-edit";
-import { GoogleBadge, StoreManage } from "@/components/admin/account-editor";
+import { GoogleBadge, StoreLoginAs, StoreManage } from "@/components/admin/account-editor";
 import { adminDate } from "@/components/admin/fmt";
 
 export const metadata = { title: "Catalog Stores" };
@@ -66,7 +66,7 @@ export default async function StoresAdmin() {
                   <td className="px-4 py-3">{Number(r.images)} photos <span className="text-xs text-muted">(~{(Number(r.images) * 0.15).toFixed(1)} MB)</span></td>
                   <td className="px-4 py-3">{Number(r.orders)}</td>
                   <td className="px-4 py-3 text-xs text-muted">{adminDate(r.created_at)}</td>
-                  <td className="px-4 py-3"><div className="flex flex-col items-start gap-2"><a href={`/catalog/@${r.handle}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-xs font-semibold text-accent">Open <ExternalLink className="size-3" /></a><StoreManage id={r.id} /><StoreRowEdit id={r.id} plan={r.plan} expires={r.plan_expires_at ? new Date(r.plan_expires_at).toISOString() : null} status={r.status} />{r.status !== "active" && <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-bold text-red-500">SUSPENDED</span>}</div></td>
+                  <td className="px-4 py-3"><div className="flex flex-col items-start gap-2"><a href={`/catalog/@${r.handle}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-xs font-semibold text-accent">Open <ExternalLink className="size-3" /></a><StoreLoginAs id={r.id} name={r.name} /><StoreManage id={r.id} /><StoreRowEdit id={r.id} plan={r.plan} expires={r.plan_expires_at ? new Date(r.plan_expires_at).toISOString() : null} status={r.status} />{r.status !== "active" && <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-bold text-red-500">SUSPENDED</span>}</div></td>
                 </tr>
               );
             })}
