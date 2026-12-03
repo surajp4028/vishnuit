@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, CreditCard, ExternalLink, Globe, FileText, Home, LayoutGrid, LogOut, Tags, MoreHorizontal, Package, Palette, Settings, ShoppingBag, UserRound, X } from "lucide-react";
+import { BarChart3, CreditCard, TicketPercent, ExternalLink, Globe, FileText, Home, LayoutGrid, LogOut, Tags, MoreHorizontal, Package, Palette, Settings, ShoppingBag, UserRound, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -13,6 +13,7 @@ const NAV = [
   { href: "/seller/categories", label: "Categories", icon: LayoutGrid },
   { href: "/seller/attributes", label: "Attributes", icon: Tags },
   { href: "/seller/orders", label: "Orders", icon: ShoppingBag, badge: true },
+  { href: "/seller/coupons", label: "Coupons", icon: TicketPercent },
   { href: "/seller/sales", label: "Sales & reports", icon: BarChart3 },
   { href: "/seller/storefront", label: "Storefront", icon: Palette },
   { href: "/seller/domain", label: "Domain", icon: Globe },
@@ -109,7 +110,7 @@ export function SellerShell({ store, user, newOrders, children }: Props) {
               {n.badge && newOrders > 0 && <span className="absolute top-0 right-[22%] rounded-full bg-red-500 px-1.5 text-[9px] text-white">{newOrders}</span>}
             </Link>
           ))}
-          <button onClick={() => setMore(true)} className={cn("flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-semibold", ["/seller/invoices", "/seller/billing", "/seller/settings"].some((h) => path?.startsWith(h)) ? "text-accent" : "text-muted")}>
+          <button onClick={() => setMore(true)} className={cn("flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-semibold", ["/seller/coupons", "/seller/invoices", "/seller/billing", "/seller/settings"].some((h) => path?.startsWith(h)) ? "text-accent" : "text-muted")}>
             <MoreHorizontal className="size-5" />More
           </button>
         </div>

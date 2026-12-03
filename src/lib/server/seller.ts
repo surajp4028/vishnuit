@@ -33,6 +33,6 @@ export async function storeOrders(storeId: number, limit = 500) {
     items: typeof r.items === "string" ? JSON.parse(r.items) : (r.items as OrderRow["items"]),
     status_log: typeof r.status_log === "string" ? JSON.parse(r.status_log) : (r.status_log ?? []),
     tracking: typeof r.tracking === "string" ? JSON.parse(r.tracking) : (r.tracking ?? null),
-    subtotal: Number(r.subtotal), shipping: Number(r.shipping ?? 0), created_at: String(r.created_at), invoice: orderInvoicePath(String(r.order_no)),
+    subtotal: Number(r.subtotal), shipping: Number(r.shipping ?? 0), discount: Number(r.discount ?? 0), coupon_code: (r.coupon_code as string | null) ?? null, created_at: String(r.created_at), invoice: orderInvoicePath(String(r.order_no)),
   })) as OrderRow[];
 }

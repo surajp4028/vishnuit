@@ -10,7 +10,7 @@ export type O = {
   id: number; order_no: string; name: string; phone: string; email: string | null; address: string | null;
   items: { id: number; name: string; variant: string | null; price: number; qty: number }[];
   subtotal: number; pay_method: string; utr: string | null; pay_status: string; status: string; note: string | null; created_at: string; invoice?: string; buyer_gstin?: string | null; buyer_company?: string | null;
-  status_log?: StatusLog; tracking?: Tracking | null; shipping?: number;
+  status_log?: StatusLog; tracking?: Tracking | null; shipping?: number; discount?: number; coupon_code?: string | null;
 };
 const FILTERS = ["all", "new", "confirmed", "processing", "packed", "shipped", "out_for_delivery", "delivered", "cancelled", "returned", "pay:pending"];
 const PAY_METHOD: Record<string, string> = { cod: "Cash on delivery", upi: "UPI", razorpay: "Online (Razorpay)" };
@@ -48,7 +48,7 @@ export function OrdersPanel({ orders, setOrders, openId }: { orders: O[]; setOrd
         <div className="mt-5 space-y-3">
           {list.map((o) => (
             <button key={o.id} onClick={() => openOrder(o)} className={cn(card, "block w-full p-4 text-left")}>
-              <div className="flex items-center justify-between gap-3"><p className="font-semibold">{o.name}</p><p className="font-display font-bold">{inr(o.subtotal)}</p></div>
+              <div className="flex items-center justify-between gap-3"><p className="font-semibold">{o.name}{o.coupon_code ? <span className="ml-2 rounded-full bg-emerald-500/10 px-2 py-0.5 align-middle font-mono text-[10px] font-bold text-emerald-600">{o.coupon_code}</span> : null}</p><p className="font-display font-bold">{inr(o.subtotal)}</p></div>
               <p className="mt-0.5 text-xs text-muted">#{o.order_no} · {when(o.created_at)} · {o.items.reduce((n, i) => n + i.qty, 0)} item(s)</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <span className={cn("rounded-full px-2.5 py-1 text-[11px] font-bold", ORDER_COLOR[o.status])}>{ORDER_LABEL[o.status] ?? o.status}</span>
@@ -84,6 +84,7 @@ export function OrdersPanel({ orders, setOrders, openId }: { orders: O[]; setOrd
                 {open.items.map((i, k) => (
                   <div key={k} className="flex justify-between gap-3 px-4 py-3 text-sm"><span>{i.name}{i.variant ? <span className="text-muted"> · {i.variant}</span> : null} × {i.qty}</span><b>{inr(i.price * i.qty)}</b></div>
                 ))}
+                {open.discount ? <div className="flex justify-between px-4 py-2.5 text-sm font-semibold text-emerald-600"><span>Coupon {open.coupon_code}</span><span>− {inr(open.discount)}</span></div> : null}
                 {open.shipping ? <div className="flex justify-between px-4 py-2.5 text-sm text-muted"><span>Shipping</span><span>{inr(open.shipping)}</span></div> : null}
                 <div className="flex justify-between px-4 py-3 font-display font-bold"><span>Total charged</span><span>{inr(open.subtotal)}</span></div>
               </div>

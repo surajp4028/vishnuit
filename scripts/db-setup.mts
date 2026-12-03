@@ -75,6 +75,9 @@ for (const sql of [
   "ALTER TABLE store_orders ADD COLUMN credit_note_no VARCHAR(20) NULL AFTER invoice_no",
   "ALTER TABLE store_orders ADD COLUMN credit_note_at DATETIME NULL AFTER credit_note_no",
   "ALTER TABLE payments ADD COLUMN invoice_no VARCHAR(20) NULL AFTER rzp_order_id",
+  "ALTER TABLE store_orders ADD COLUMN coupon_code VARCHAR(40) NULL AFTER shipping",
+  "ALTER TABLE store_orders ADD COLUMN discount DECIMAL(10,2) NOT NULL DEFAULT 0 AFTER coupon_code",
+  "ALTER TABLE store_orders ADD INDEX idx_store_coupon (store_id, coupon_code)",
 ]) {
   try { await conn.query(sql); console.log("✓ migrated:", sql.slice(0, 60)); }
   catch (e) { if (!["ER_DUP_FIELDNAME", "ER_DUP_KEYNAME"].includes((e as { code?: string }).code ?? "")) throw e; }

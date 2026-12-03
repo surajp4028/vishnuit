@@ -357,6 +357,8 @@ export type OrderQuote = {
   rates?: TaxLine[]; method?: PayMethod;
   /** true when the delivery charge is included in taxable value (orders from 21 Nov 2026 on). */
   shipTaxed?: boolean;
+  /** Coupon applied at checkout: `items` stays the price before discount; GST is worked out on the value after it. */
+  discount?: number; coupon?: string | null;
 };
 export const GST_RATES = [0, 3, 5, 12, 18, 28] as const;
 
@@ -375,16 +377,24 @@ export function shippingFor(items: number, qty: number, sh: StoreFront["shipping
  * it's spread over the GST rates in the cart in proportion to their value and taxed at those rates.
  * CGST is rounded to the paisa and SGST = GST − CGST, so the two halves always add up exactly.
  */
-export function quoteOrder(lines: { price: number; qty: number; gst_rate?: number | null }[], s: Pick<Store, "tax" | "storefront">, buyerState: string | null | undefined, method: PayMethod): OrderQuote {
+export function quoteOrder(
+  lines: { price: number; qty: number; gst_rate?: number | null; off?: number }[],
+  s: Pick<Store, "tax" | "storefront">, buyerState: string | null | undefined, method: PayMethod,
+  coupon?: { code: string; freeShipping?: boolean } | null,
+): OrderQuote {
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const items = r2(lines.reduce((n, l) => n + l.price * l.qty, 0));
+  // A discount shown on the invoice at the time of sale comes off the taxable value (Sec 15(3)(a) CGST Act),
+  // so each line's GST is on (price × qty − its share of the discount).
+  const discount = r2(lines.reduce((n, l) => n + Math.min(l.off ?? 0, l.price * l.qty), 0));
+  const net = r2(items - discount);
   const taxOn = Boolean(s.tax.gstin);
-  const shipping = shippingFor(items, lines.reduce((n, l) => n + l.qty, 0), s.storefront.shipping, method);
-  // Value per GST rate (gross, as entered by the seller).
+  const shipping = coupon?.freeShipping ? 0 : shippingFor(net, lines.reduce((n, l) => n + l.qty, 0), s.storefront.shipping, method);
+  // Value per GST rate (gross, as entered by the seller, after the discount).
   const gross = new Map<number, number>();
   for (const l of lines) {
     const rate = taxOn ? (l.gst_rate ?? s.tax.rate) : 0;
-    gross.set(rate, (gross.get(rate) ?? 0) + l.price * l.qty);
+    gross.set(rate, (gross.get(rate) ?? 0) + l.price * l.qty - Math.min(l.off ?? 0, l.price * l.qty));
   }
   const igst = Boolean(taxOn && buyerState && s.tax.gstin.slice(0, 2) !== buyerState);
   const rates: TaxLine[] = [];
@@ -392,7 +402,7 @@ export function quoteOrder(lines: { price: number; qty: number; gst_rate?: numbe
   const groups = [...gross.entries()].sort((a, b) => a[0] - b[0]);
   groups.forEach(([rate, amt], i) => {
     // Shipping share for this rate (last group takes the remainder so the paise add up).
-    const ship = !taxOn || !items ? 0 : i === groups.length - 1 ? shipLeft : r2((shipping * amt) / items);
+    const ship = !taxOn || !net ? 0 : i === groups.length - 1 ? shipLeft : r2((shipping * amt) / net);
     shipLeft = r2(shipLeft - ship);
     const value = amt + ship;
     const taxable = rate ? (s.tax.inclusive ? value / (1 + rate / 100) : value) : value;
@@ -404,8 +414,8 @@ export function quoteOrder(lines: { price: number; qty: number; gst_rate?: numbe
   const gst = r2(rates.reduce((n, g) => n + g.gst, 0));
   const taxable = r2(rates.reduce((n, g) => n + g.taxable, 0));
   const taxed = rates.filter((g) => g.rate > 0);
-  const total = r2((s.tax.inclusive || !taxOn ? items + shipping : items + shipping + gst));
-  return { items, shipping, rate: taxed.length === 1 ? taxed[0].rate : 0, inclusive: s.tax.inclusive, taxable, gst, igst, total, rates, method, shipTaxed: taxOn };
+  const total = r2((s.tax.inclusive || !taxOn ? net + shipping : net + shipping + gst));
+  return { items, shipping, rate: taxed.length === 1 ? taxed[0].rate : 0, inclusive: s.tax.inclusive, taxable, gst, igst, total, rates, method, shipTaxed: taxOn, ...(discount > 0 || coupon ? { discount, coupon: coupon?.code ?? null } : {}) };
 }
 
 /** GST split for an order total under the store's tax settings. */

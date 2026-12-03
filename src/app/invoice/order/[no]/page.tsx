@@ -113,6 +113,7 @@ export default async function OrderInvoice({ params, searchParams }: { params: P
           <div className="mt-5 flex justify-end">
             <div className={`w-full max-w-[300px] space-y-1.5 text-sm ${mute}`}>
               <div className="flex justify-between"><span>Subtotal</span><span>{money(q ? q.items : subtotal)}</span></div>
+              {q?.discount ? <div className="flex justify-between"><span>Discount{q.coupon ? ` (${q.coupon})` : ""}</span><span>− {money(q.discount)}</span></div> : null}
               {rates.length > 0 && <div className="flex justify-between"><span>Taxable value</span><span>{money(tx.taxable)}</span></div>}
               {rates.map((g) => tx.igst ? (
                 <div key={g.rate} className="flex justify-between"><span>IGST @ {g.rate}%</span><span>{money(g.gst)}</span></div>

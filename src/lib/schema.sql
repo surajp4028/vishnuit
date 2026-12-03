@@ -293,3 +293,28 @@ CREATE TABLE IF NOT EXISTS invoice_seq (
   n INT NOT NULL DEFAULT 0,
   PRIMARY KEY (scope, fy)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Seller discount coupons (percentage / fixed cart / fixed per item), with category & product rules.
+CREATE TABLE IF NOT EXISTS store_coupons (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  store_id INT NOT NULL,
+  code VARCHAR(40) NOT NULL,
+  description VARCHAR(200) NULL,
+  type VARCHAR(16) NOT NULL DEFAULT 'percent',
+  value DECIMAL(10,2) NOT NULL DEFAULT 0,
+  max_discount DECIMAL(10,2) NULL,
+  min_order DECIMAL(10,2) NULL,
+  max_order DECIMAL(10,2) NULL,
+  free_shipping TINYINT(1) NOT NULL DEFAULT 0,
+  rules JSON NULL,
+  starts_at DATETIME NULL,
+  ends_at DATETIME NULL,
+  usage_limit INT NULL,
+  per_customer INT NULL,
+  first_order TINYINT(1) NOT NULL DEFAULT 0,
+  show_on_store TINYINT(1) NOT NULL DEFAULT 0,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_store_code (store_id, code),
+  KEY idx_store (store_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

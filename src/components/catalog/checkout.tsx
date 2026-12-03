@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Banknote, CheckCircle2, CreditCard, Loader2, Lock, Minus, Plus, ShieldCheck, ShoppingBag, Smartphone, Trash2 } from "lucide-react";
+import { Banknote, CheckCircle2, CreditCard, Loader2, Lock, Minus, Plus, ShieldCheck, ShoppingBag, Smartphone, TicketPercent, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { rupee, useCart } from "./cart";
 import { loadRazorpay } from "@/components/site/plan-checkout";
@@ -25,24 +25,38 @@ export function Checkout({ handle, base, storeName, pay, rules }: { handle: stri
   const [stateSel, setStateSel] = useState("");
   const gstValid = GSTIN_RE.test(gstin);
   // Server quote: today's prices, stock, delivery and GST (incl. GST on delivery) — the exact amount the order will charge.
-  type SQ = { total: number; shipping: number; gst: number; inclusive: boolean; items: number };
+  type SQ = { total: number; shipping: number; gst: number; inclusive: boolean; items: number; discount?: number; coupon?: string | null };
   const [sq, setSq] = useState<SQ | null>(null);
   const [sqErr, setSqErr] = useState("");
+  const [me, setMe] = useState<{ name: string; phone: string | null; email: string | null } | null | undefined>(undefined);
+  // Coupon: the code sent with every quote; the server says how much it takes off (or why it doesn't apply).
+  const [code, setCode] = useState("");
+  const [codeIn, setCodeIn] = useState("");
+  const [coupon, setCoupon] = useState<{ code: string; discount: number; freeShipping: boolean; summary: string } | null>(null);
+  const [couponErr, setCouponErr] = useState("");
+  const [offers, setOffers] = useState<{ code: string; summary: string; firstOrder: boolean }[]>([]);
+  const [quoting, setQuoting] = useState(false);
   const cartKey = JSON.stringify(lines.map((l) => [l.id, l.variant, l.qty]));
   useEffect(() => {
     if (!ready || !lines.length) return;
     let off = false;
+    setQuoting(true);
     const t = setTimeout(async () => {
-      const r = await fetch(`/api/catalog/@${handle}/quote`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: lines.map((l) => ({ id: l.id, variant: l.variant ?? undefined, qty: l.qty })), state: stateSel, method }) }).catch(() => null);
+      const r = await fetch(`/api/catalog/@${handle}/quote`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: lines.map((l) => ({ id: l.id, variant: l.variant ?? undefined, qty: l.qty })), state: stateSel, method, coupon: code || undefined, phone: me?.phone ?? undefined }) }).catch(() => null);
       const j = r ? await r.json().catch(() => ({})) : {};
       if (off) return;
-      if (r?.ok && j.quote) { setSq(j.quote); setSqErr(""); syncPrices(j.prices ?? []); } else { setSq(null); setSqErr(j.error || ""); }
+      setQuoting(false);
+      if (r?.ok && j.quote) {
+        setSq(j.quote); setSqErr(""); syncPrices(j.prices ?? []); setOffers(j.offers ?? []);
+        setCoupon(j.coupon ?? null);
+        // A code that stops applying (cart changed, limit reached…) is dropped so the order never fails on it.
+        if (code && j.couponError) { setCouponErr(j.couponError); setCode(""); } else if (j.coupon) setCouponErr("");
+      } else { setSq(null); setSqErr(j.error || ""); }
     }, 250);
     return () => { off = true; clearTimeout(t); };
-  }, [cartKey, stateSel, method, ready, handle]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cartKey, stateSel, method, ready, handle, code, me?.phone]); // eslint-disable-line react-hooks/exhaustive-deps
   const [err, setErr] = useState("");
   const [done, setDone] = useState<{ orderNo: string; subtotal: number } | null>(null);
-  const [me, setMe] = useState<{ name: string; phone: string | null; email: string | null } | null | undefined>(undefined);
   // "Checkout" in the bag drawer links to /cart#address — jump straight to the address once the bag has loaded.
   useEffect(() => {
     if (ready && lines.length && window.location.hash === "#address") setTimeout(() => document.getElementById("address")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
@@ -52,9 +66,14 @@ export function Checkout({ handle, base, storeName, pay, rules }: { handle: stri
   async function place(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setErr(""); setBusy(true);
     const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-    const r = await fetch(`/api/catalog/@${handle}/order`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, pay_method: method, items: lines.map((l) => ({ id: l.id, variant: l.variant ?? undefined, qty: l.qty })) }) });
+    const r = await fetch(`/api/catalog/@${handle}/order`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, pay_method: method, coupon: coupon?.code || undefined, items: lines.map((l) => ({ id: l.id, variant: l.variant ?? undefined, qty: l.qty })) }) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { setBusy(false); return setErr(j.error || "Could not place the order."); }
+    if (!r.ok) {
+      setBusy(false);
+      // Coupon refused at order time (e.g. already used by this mobile number): remove it and show the new total.
+      if (j.coupon) { setCode(""); setCoupon(null); setCouponErr(j.error || "This coupon can't be used."); return setErr(`${j.error || "Coupon removed."} We removed it — please check the new total and place the order again.`); }
+      return setErr(j.error || "Could not place the order.");
+    }
     if (j.rzp) {
       const ok = await loadRazorpay();
       if (!ok || !window.Razorpay) { setBusy(false); return setErr("Could not open the payment window. Your order is saved — the store will contact you."); }
@@ -102,7 +121,8 @@ export function Checkout({ handle, base, storeName, pay, rules }: { handle: stri
   const count = lines.reduce((n, l) => n + l.qty, 0);
   // Same rule as the server: free above the limit, else rate × quantity (or once per order if the seller chose that).
   const qtyAll = lines.reduce((n, l) => n + l.qty, 0);
-  const rateFor = (m: "cod" | "upi" | "razorpay") => (rules.freeAbove > 0 && total >= rules.freeAbove ? 0 : (rules[m] || 0) * (rules.perItem === false ? 1 : Math.max(1, qtyAll)));
+  const disc = sq?.discount ?? 0;
+  const rateFor = (m: "cod" | "upi" | "razorpay") => (coupon?.freeShipping || (rules.freeAbove > 0 && total - disc >= rules.freeAbove) ? 0 : (rules[m] || 0) * (rules.perItem === false ? 1 : Math.max(1, qtyAll)));
   const shipping = sq ? sq.shipping : rateFor(method);
   // GST is per product (falls back to the store rate). It only changes the total when prices exclude GST.
   const gstExtra = sq ? (sq.inclusive ? 0 : sq.gst) : rules.gstOn && !rules.inclusive ? Math.round(lines.reduce((n, l) => n + l.price * l.qty * (l.gst ?? rules.gstRate), 0)) / 100 : 0;
@@ -110,7 +130,7 @@ export function Checkout({ handle, base, storeName, pay, rules }: { handle: stri
   const grand = sq ? sq.total : Math.round((total + gstExtra + shipping) * 100) / 100;
   const short = rules.minOrder > 0 && total < rules.minOrder ? rules.minOrder - total : 0;
   const upiLink = pay.vpa ? `upi://pay?pa=${encodeURIComponent(pay.vpa)}&pn=${encodeURIComponent(storeName)}&am=${grand.toFixed(2)}&cu=INR` : null;
-  const toFree = anyDelivery && rules.freeAbove > 0 && total < rules.freeAbove ? rules.freeAbove - total : 0;
+  const toFree = anyDelivery && !coupon?.freeShipping && rules.freeAbove > 0 && total - disc < rules.freeAbove ? rules.freeAbove - (total - disc) : 0;
   const methods = [
     pay.razorpay && { k: "razorpay" as const, icon: CreditCard, t: "Pay online", d: "UPI, cards, net banking" },
     pay.upi && { k: "upi" as const, icon: Smartphone, t: "UPI transfer", d: pay.vpa || "Scan QR & share UTR" },
@@ -217,9 +237,37 @@ export function Checkout({ handle, base, storeName, pay, rules }: { handle: stri
           </div>
 
           <div className={box}>
+            <p className="flex items-center gap-2 text-[11px] font-bold tracking-[2.5px] text-muted"><TicketPercent className="size-4" /> COUPONS & OFFERS</p>
+            {coupon ? (
+              <div className="mt-3 flex items-center gap-3 rounded-xl border border-dashed border-emerald-500/60 bg-emerald-500/[.06] px-3.5 py-3">
+                <CheckCircle2 className="size-5 shrink-0 text-emerald-600" />
+                <div className="min-w-0 flex-1"><p className="font-mono text-sm font-bold tracking-wide">{coupon.code}</p><p className="text-xs font-semibold text-emerald-700">{coupon.discount > 0 ? `You save ${rupee(coupon.discount)}` : ""}{coupon.discount > 0 && coupon.freeShipping ? " + " : ""}{coupon.freeShipping ? "Free delivery" : ""}</p></div>
+                <button type="button" onClick={() => { setCode(""); setCoupon(null); setCodeIn(""); }} aria-label="Remove coupon" className="grid size-8 place-items-center rounded-full hover:bg-foreground/5"><X className="size-4" /></button>
+              </div>
+            ) : (
+              <div className="mt-3 flex gap-2">
+                <input value={codeIn} onChange={(e) => { setCodeIn(e.target.value.toUpperCase().replace(/\s+/g, "")); setCouponErr(""); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (codeIn) setCode(codeIn); } }} placeholder="Enter coupon code" maxLength={30} autoCapitalize="characters" aria-label="Coupon code" className={cn(field, "py-2.5 font-mono tracking-wide uppercase")} />
+                <button type="button" onClick={() => codeIn && setCode(codeIn)} disabled={!codeIn || (quoting && !!code)} className="shrink-0 rounded-xl border border-foreground px-4 text-sm font-bold disabled:opacity-40">{quoting && code ? <Loader2 className="size-4 animate-spin" /> : "Apply"}</button>
+              </div>
+            )}
+            {couponErr && !coupon && <p className="mt-2 text-xs font-semibold text-[#ff3f6c]">{couponErr}</p>}
+            {!coupon && offers.length > 0 && (
+              <div className="mt-3 space-y-2">
+                {offers.map((o) => (
+                  <div key={o.code} className="flex items-center gap-3 rounded-xl border border-border px-3 py-2.5">
+                    <div className="min-w-0 flex-1"><p className="font-mono text-[13px] font-bold tracking-wide">{o.code}</p><p className="text-xs text-muted">{o.summary}{o.firstOrder ? " · First order" : ""}</p></div>
+                    <button type="button" onClick={() => { setCodeIn(o.code); setCode(o.code); }} className="shrink-0 text-xs font-extrabold tracking-wide text-[#ff3f6c] uppercase">Apply</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className={box}>
             <p className="text-[11px] font-bold tracking-[2.5px] text-muted">PRICE DETAILS</p>
             <div className="mt-3 space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-muted">Items ({count})</span><span>{rupee(total)}</span></div>
+              {disc > 0 && <div className="flex justify-between font-semibold text-emerald-600"><span>Coupon ({coupon?.code ?? sq?.coupon})</span><span>− {rupee(disc)}</span></div>}
               {gstExtra > 0 && <div className="flex justify-between"><span className="text-muted">GST</span><span>{rupee(gstExtra)}</span></div>}
               <div className="flex justify-between"><span className="text-muted">Shipping{shipping && rules.perItem !== false && qtyAll > 1 ? <span className="text-xs"> ({rupee(rules[method] || 0)} × {qtyAll})</span> : null}</span><span className={shipping ? "" : "font-semibold text-emerald-600"}>{shipping ? rupee(shipping) : "FREE"}</span></div>
               <div className="flex justify-between border-t border-dashed border-border pt-2.5 font-display text-lg font-extrabold"><span>Total</span><span>{rupee(grand)}</span></div>

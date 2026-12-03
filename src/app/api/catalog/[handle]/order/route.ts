@@ -12,6 +12,7 @@ import { findOrCreateUser, getUser, normEmail, normPhone } from "@/lib/server/us
 import { sendMail } from "@/lib/server/mail";
 import { siteUrl } from "@/lib/site";
 import { str } from "@/lib/server/store-auth";
+import { applyCoupon, couponUses } from "@/lib/server/store-coupons";
 
 class StockError extends Error {}
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -66,7 +67,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
   const minOrder = store.storefront.shipping.minOrder;
   if (minOrder > 0 && itemsTotal < minOrder) return Response.json({ error: `Minimum order is ₹${minOrder.toLocaleString("en-IN")}. Add a little more to your bag.` }, { status: 422 });
   if (!(itemsTotal > 0)) return Response.json({ error: "Your cart is empty." }, { status: 422 });
-  const quote = quoteOrder(items, store, state, method);
+  // Coupon: checked again here with the shopper's phone (per-customer & first-order rules); a bad code stops the order
+  // so the shopper never pays a different amount from the one they saw.
+  const applied = b.coupon ? await applyCoupon(store, b.coupon, items, phone) : null;
+  if (applied && "error" in applied) return Response.json({ error: applied.error, coupon: true }, { status: 422 });
+  const quote = quoteOrder(applied ? items.map((i, k) => ({ ...i, off: applied.offs[k] })) : items, store, state, method, applied ? { code: applied.coupon.code, freeShipping: applied.freeShipping } : null);
   if (method === "upi" && (await query("SELECT id FROM store_orders WHERE store_id=? AND utr=? LIMIT 1", [store.id, utr])).length) return Response.json({ error: "This UTR was already used for another order. Please check the transaction ID." }, { status: 409 });
   // `subtotal` is what the shopper actually pays (items + GST if extra + shipping).
   const subtotal = quote.total;
@@ -88,6 +93,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
   // Insert the order and take stock in one transaction with row locks, so parallel orders can't oversell.
   let stockErr: string | null = null;
   await transaction(async (c) => {
+    // Lock the coupon so two shoppers can't both take its last use.
+    if (applied) {
+      await c.query("SELECT id FROM store_coupons WHERE id=? FOR UPDATE", [applied.coupon.id]);
+      const cp = applied.coupon;
+      if (cp.usage_limit != null && (await couponUses(store.id, cp.code)) >= cp.usage_limit) throw new StockError("This coupon has just reached its usage limit. Please remove it and try again.");
+    }
     const [locked] = await c.query(`SELECT * FROM store_products WHERE store_id=? AND id IN (${ids.map(() => "?").join(",")}) FOR UPDATE`, [store.id, ...ids]);
     const fresh = (locked as Record<string, unknown>[]).map(hydrateProduct);
     for (const p of fresh) {
@@ -112,15 +123,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
     const invoiceNo = await nextInvoiceNo(`store:${store.id}`, store.tax.invoicePrefix, new Date(), c);
     const seller = { name: store.name, legalName: store.tax.legalName, gstin: store.tax.gstin, address: store.contact.address ?? "", phone: store.contact.phone ?? "", email: store.contact.email ?? "", hsn: store.tax.hsn, rate: store.tax.rate, inclusive: store.tax.inclusive };
     await c.execute(
-      "INSERT INTO store_orders (store_id, order_no, invoice_no, customer_id, name, phone, email, address, state, buyer_gstin, buyer_company, seller, items, items_total, shipping, tax, subtotal, pay_method, utr, rzp_order_id, pay_status, status_log) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-      [store.id, orderNo, invoiceNo, customer.id, name, phone, email, `${address}\n${stateName(state)}`, state, gstin, company, JSON.stringify(seller), JSON.stringify(items), itemsTotal, quote.shipping, JSON.stringify(quote), subtotal, method, method === "upi" ? utr : null, rzp?.id ?? null, "pending", JSON.stringify([{ s: "new", at: new Date().toISOString() }])],
+      "INSERT INTO store_orders (store_id, order_no, invoice_no, customer_id, name, phone, email, address, state, buyer_gstin, buyer_company, seller, items, items_total, shipping, coupon_code, discount, tax, subtotal, pay_method, utr, rzp_order_id, pay_status, status_log) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      [store.id, orderNo, invoiceNo, customer.id, name, phone, email, `${address}\n${stateName(state)}`, state, gstin, company, JSON.stringify(seller), JSON.stringify(items.map(({ category_id: _c, on_sale: _s, ...i }) => i)), itemsTotal, quote.shipping, applied?.coupon.code ?? null, quote.discount ?? 0, JSON.stringify(quote), subtotal, method, method === "upi" ? utr : null, rzp?.id ?? null, "pending", JSON.stringify([{ s: "new", at: new Date().toISOString() }])],
     );
   }).catch((e) => { if (e instanceof StockError) stockErr = e.message; else throw e; });
   if (stockErr) return Response.json({ error: stockErr }, { status: 409 });
 
   after(async () => {
     const list = items.map((i) => `<tr><td style="padding:6px 0">${esc(i.name)}${i.variant ? ` (${esc(i.variant)})` : ""} × ${i.qty}</td><td style="text-align:right">₹${(i.price * i.qty).toLocaleString("en-IN")}</td></tr>`).join("");
-    const extra = `${quote.shipping ? `<tr><td style="padding:6px 0;color:#666">Shipping</td><td style="text-align:right">₹${quote.shipping.toLocaleString("en-IN")}</td></tr>` : ""}${quote.gst && !quote.inclusive ? `<tr><td style="padding:6px 0;color:#666">GST @ ${quote.rate}%</td><td style="text-align:right">₹${quote.gst.toLocaleString("en-IN")}</td></tr>` : ""}`;
+    const extra = `${quote.discount ? `<tr><td style="padding:6px 0;color:#666">Discount (${esc(quote.coupon)})</td><td style="text-align:right">− ₹${quote.discount.toLocaleString("en-IN")}</td></tr>` : ""}${quote.shipping ? `<tr><td style="padding:6px 0;color:#666">Shipping</td><td style="text-align:right">₹${quote.shipping.toLocaleString("en-IN")}</td></tr>` : ""}${quote.gst && !quote.inclusive ? `<tr><td style="padding:6px 0;color:#666">GST @ ${quote.rate}%</td><td style="text-align:right">₹${quote.gst.toLocaleString("en-IN")}</td></tr>` : ""}`;
     const table = `<table style="width:100%;border-collapse:collapse">${list}${extra}<tr><td style="padding-top:10px;font-weight:700">Total</td><td style="text-align:right;padding-top:10px;font-weight:700">₹${subtotal.toLocaleString("en-IN")}</td></tr></table>`;
     const shell = (title: string, body: string) => `<div style="font-family:Inter,Arial,sans-serif;max-width:540px;margin:24px auto;border:1px solid #e6e8ef;border-radius:16px;overflow:hidden"><div style="background:#0a0f1f;color:#fff;padding:20px 24px"><div style="font-size:12px;letter-spacing:2px;color:#f5c542">${esc(store.name)}</div><div style="font-size:20px;font-weight:700;margin-top:4px">${title}</div></div><div style="padding:20px 24px;font-size:14px;color:#222">${body}</div></div>`;
     const payText = method === "cod" ? "Cash on delivery" : method === "razorpay" ? "Online (Razorpay)" : `UPI — UTR ${esc(utr)}`;
