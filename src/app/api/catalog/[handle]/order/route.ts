@@ -1,7 +1,8 @@
+import { autoPush } from "@/lib/server/shiprocket";
 import { randomInt } from "node:crypto";
 import { headers } from "next/headers";
 import { after } from "next/server";
-import { query, transaction } from "@/lib/server/db";
+import { query, queryOne, transaction } from "@/lib/server/db";
 import { rateLimit } from "@/lib/server/auth";
 import { decryptSecret, effectivePlan, getCatalogConfig, getStoreByHandle, hydrateProduct, quoteOrder } from "@/lib/server/catalog";
 import { GST_STATES, stateName } from "@/lib/gst-states";
@@ -123,12 +124,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
     const invoiceNo = await nextInvoiceNo(`store:${store.id}`, store.tax.invoicePrefix, new Date(), c);
     const seller = { name: store.name, legalName: store.tax.legalName, gstin: store.tax.gstin, address: store.contact.address ?? "", phone: store.contact.phone ?? "", email: store.contact.email ?? "", hsn: store.tax.hsn, rate: store.tax.rate, inclusive: store.tax.inclusive };
     await c.execute(
-      "INSERT INTO store_orders (store_id, order_no, invoice_no, customer_id, name, phone, email, address, state, buyer_gstin, buyer_company, seller, items, items_total, shipping, coupon_code, discount, tax, subtotal, pay_method, utr, rzp_order_id, pay_status, status_log) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-      [store.id, orderNo, invoiceNo, customer.id, name, phone, email, `${address}\n${stateName(state)}`, state, gstin, company, JSON.stringify(seller), JSON.stringify(items.map(({ category_id: _c, on_sale: _s, ...i }) => i)), itemsTotal, quote.shipping, applied?.coupon.code ?? null, quote.discount ?? 0, JSON.stringify(quote), subtotal, method, method === "upi" ? utr : null, rzp?.id ?? null, "pending", JSON.stringify([{ s: "new", at: new Date().toISOString() }])],
+      "INSERT INTO store_orders (store_id, order_no, invoice_no, customer_id, name, phone, email, address, state, ship_to, buyer_gstin, buyer_company, seller, items, items_total, shipping, coupon_code, discount, tax, subtotal, pay_method, utr, rzp_order_id, pay_status, status_log) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      [store.id, orderNo, invoiceNo, customer.id, name, phone, email, `${address}\n${stateName(state)}`, state, split ? JSON.stringify({ line1, landmark, city, pincode }) : null, gstin, company, JSON.stringify(seller), JSON.stringify(items.map(({ category_id: _c, on_sale: _s, ...i }) => i)), itemsTotal, quote.shipping, applied?.coupon.code ?? null, quote.discount ?? 0, JSON.stringify(quote), subtotal, method, method === "upi" ? utr : null, rzp?.id ?? null, "pending", JSON.stringify([{ s: "new", at: new Date().toISOString() }])],
     );
   }).catch((e) => { if (e instanceof StockError) stockErr = e.message; else throw e; });
   if (stockErr) return Response.json({ error: stockErr }, { status: 409 });
 
+  // Shiprocket auto-push (if the seller turned it on): COD now; online/UPI orders once they're paid.
+  if (method === "cod") after(async () => { const r = await queryOne<{ id: number }>("SELECT id FROM store_orders WHERE order_no=?", [orderNo]); if (r) await autoPush(store.id, r.id); });
   after(async () => {
     const list = items.map((i) => `<tr><td style="padding:6px 0">${esc(i.name)}${i.variant ? ` (${esc(i.variant)})` : ""} × ${i.qty}</td><td style="text-align:right">₹${(i.price * i.qty).toLocaleString("en-IN")}</td></tr>`).join("");
     const extra = `${quote.discount ? `<tr><td style="padding:6px 0;color:#666">Discount (${esc(quote.coupon)})</td><td style="text-align:right">− ₹${quote.discount.toLocaleString("en-IN")}</td></tr>` : ""}${quote.shipping ? `<tr><td style="padding:6px 0;color:#666">Shipping</td><td style="text-align:right">₹${quote.shipping.toLocaleString("en-IN")}</td></tr>` : ""}${quote.gst && !quote.inclusive ? `<tr><td style="padding:6px 0;color:#666">GST @ ${quote.rate}%</td><td style="text-align:right">₹${quote.gst.toLocaleString("en-IN")}</td></tr>` : ""}`;

@@ -78,6 +78,12 @@ for (const sql of [
   "ALTER TABLE store_orders ADD COLUMN coupon_code VARCHAR(40) NULL AFTER shipping",
   "ALTER TABLE store_orders ADD COLUMN discount DECIMAL(10,2) NOT NULL DEFAULT 0 AFTER coupon_code",
   "ALTER TABLE store_orders ADD INDEX idx_store_coupon (store_id, coupon_code)",
+  // Shiprocket: the merchant's own account (encrypted login + defaults), and each order's shipment.
+  "ALTER TABLE stores ADD COLUMN shiprocket JSON NULL AFTER attributes",
+  "ALTER TABLE store_orders ADD COLUMN ship_to JSON NULL AFTER state",
+  "ALTER TABLE store_orders ADD COLUMN ship JSON NULL AFTER tracking",
+  "ALTER TABLE store_orders ADD COLUMN ship_awb VARCHAR(40) NULL AFTER ship",
+  "ALTER TABLE store_orders ADD INDEX idx_ship_awb (ship_awb)",
 ]) {
   try { await conn.query(sql); console.log("✓ migrated:", sql.slice(0, 60)); }
   catch (e) { if (!["ER_DUP_FIELDNAME", "ER_DUP_KEYNAME"].includes((e as { code?: string }).code ?? "")) throw e; }

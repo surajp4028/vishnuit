@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { autoPush } from "@/lib/server/shiprocket";
 import { exec, queryOne } from "@/lib/server/db";
 import { decryptSecret, getStoreByHandle } from "@/lib/server/catalog";
 import { verifyCheckoutSignature } from "@/lib/server/razorpay";
@@ -20,6 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
     return Response.json({ error: "Payment could not be verified." }, { status: 400 });
   }
   await exec("UPDATE store_orders SET pay_status='paid', utr=? WHERE id=? AND pay_status='pending'", [String(b.razorpay_payment_id).slice(0, 40), o.id]);
+  after(() => autoPush(store.id, o.id));
   return Response.json({ ok: true });
 }
 

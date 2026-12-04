@@ -81,9 +81,11 @@ export async function proxy(req: NextRequest) {
   }
   // The seller panel also works here for the store's owner (checked in requireSeller); it isn't a store page, so no rewrite.
   if (pathname === "/seller" || pathname.startsWith("/seller/")) return NextResponse.next();
-  // The main site's admin isn't part of the store's domain.
+  // A shop order's tax invoice is the merchant's own document (token-checked), so it opens on their domain too.
+  if (pathname.startsWith("/invoice/order/")) return NextResponse.next();
+  // The main site's admin (and Vishnu IT's own invoices) aren't part of the store's domain.
   // (/login, /account, /cart… are the store's own pages and stay here.)
-  if (/^\/(admin|catalog)(\/|$)/.test(pathname)) {
+  if (/^\/(admin|catalog|invoice)(\/|$)/.test(pathname)) {
     return NextResponse.redirect(new URL(pathname + req.nextUrl.search, process.env.NEXT_PUBLIC_SITE_URL || "https://www.vishnuit.co.in"));
   }
   const url = req.nextUrl.clone();

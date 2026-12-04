@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { ProductsPanel, type C, type P } from "@/components/store/products-panel";
 import type { Attr } from "@/components/seller/attributes";
-import { OrdersPanel, type O } from "@/components/store/orders-panel";
+import { OrdersPanel, type O, type SrInfo } from "@/components/store/orders-panel";
 import { SettingsPanel, type S } from "@/components/store/settings-panel";
 import { cn } from "@/lib/utils";
 
@@ -12,9 +12,9 @@ export function ProductsPage({ products, categories, limit, handle, attributes }
   return <ProductsPanel products={p} setProducts={setP} categories={c} setCategories={setC} limit={limit} handle={handle} attributes={attributes} />;
 }
 
-export function OrdersPage({ orders, openId }: { orders: O[]; openId?: number }) {
+export function OrdersPage({ orders, openId, shiprocket }: { orders: O[]; openId?: number; shiprocket?: SrInfo | null }) {
   const [o, setO] = useState(orders);
-  return <OrdersPanel orders={o} setOrders={setO} openId={openId} />;
+  return <OrdersPanel orders={o} setOrders={setO} openId={openId} shiprocket={shiprocket} />;
 }
 
 type Sub = "profile" | "payments" | "pages" | "tax" | "reviews" | "delivery";

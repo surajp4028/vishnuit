@@ -1,22 +1,25 @@
 "use client";
 import { useState } from "react";
-import { BadgeCheck, ChevronLeft, Download, FileText, Inbox, Phone, Truck, Undo2, X } from "lucide-react";
+import { BadgeCheck, ChevronLeft, Download, Loader2, Send, FileText, Inbox, Phone, Truck, Undo2, X } from "lucide-react";
 import { ORDER_COLOR, ORDER_FLOW, ORDER_LABEL, PAY_COLOR, PAY_LABEL, PAY_STATUSES, type StatusLog, type Tracking } from "@/lib/order-status";
 import { FaWhatsapp } from "react-icons/fa6";
 import { cn } from "@/lib/utils";
 import { api, card, inr } from "./ui";
+import { ShipBox, type Ship, type SrInfo } from "./ship-box";
+export type { SrInfo } from "./ship-box";
 
 export type O = {
   id: number; order_no: string; name: string; phone: string; email: string | null; address: string | null;
   items: { id: number; name: string; variant: string | null; price: number; qty: number }[];
   subtotal: number; pay_method: string; utr: string | null; pay_status: string; status: string; note: string | null; created_at: string; invoice?: string; buyer_gstin?: string | null; buyer_company?: string | null;
-  status_log?: StatusLog; tracking?: Tracking | null; shipping?: number; discount?: number; coupon_code?: string | null;
+  status_log?: StatusLog; tracking?: Tracking | null; shipping?: number; discount?: number; coupon_code?: string | null; ship?: Ship | null;
 };
 const FILTERS = ["all", "new", "confirmed", "processing", "packed", "shipped", "out_for_delivery", "delivered", "cancelled", "returned", "pay:pending"];
 const PAY_METHOD: Record<string, string> = { cod: "Cash on delivery", upi: "UPI", razorpay: "Online (Razorpay)" };
 const when = (v: string) => new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" });
 
-export function OrdersPanel({ orders, setOrders, openId }: { orders: O[]; setOrders: (o: O[]) => void; openId?: number }) {
+export function OrdersPanel({ orders, setOrders, openId, shiprocket }: { orders: O[]; setOrders: (o: O[]) => void; openId?: number; shiprocket?: SrInfo | null }) {
+  const [bulk, setBulk] = useState(false);
   const [filter, setFilter] = useState("all");
   const [open, setOpen] = useState<O | null>(() => orders.find((o) => o.id === openId) ?? null);
   const match = (o: O, f: string) => f === "all" || (f === "pay:pending" ? o.pay_status === "pending" && o.status !== "cancelled" : o.status === f);
@@ -25,16 +28,32 @@ export function OrdersPanel({ orders, setOrders, openId }: { orders: O[]; setOrd
   const [note, setNote] = useState("");
   const openOrder = (o: O | null) => { setOpen(o); setTrk(o?.tracking ?? { courier: "", number: "", url: "" }); setNote(o?.note ?? ""); };
 
-  async function patch(o: O, body: Partial<O>) {
+  // Updates the list + open order on screen (no API call).
+  function local(o: O, body: Partial<O>) {
     const next = { ...o, ...body, ...(body.status && body.status !== o.status ? { status_log: [...(o.status_log ?? []), { s: body.status, at: new Date().toISOString() }] } : {}) };
     setOrders(orders.map((x) => (x.id === o.id ? next : x)));
     setOpen(next);
+    if (body.tracking) setTrk(body.tracking);
+    return next;
+  }
+  async function patch(o: O, body: Partial<O>) {
+    local(o, body);
     await api(`/api/store/orders/${o.id}`, "PATCH", body);
+  }
+  const waiting = shiprocket?.ready ? orders.filter((o) => ["new", "confirmed", "processing", "packed"].includes(o.status) && (!o.ship?.sr || o.ship.status === "CANCELED") && (o.pay_method === "cod" || o.pay_status === "paid" || o.pay_status === "verified")).length : 0;
+  async function pushAll() {
+    if (!confirm(`Push ${waiting} order(s) to Shiprocket?`)) return;
+    setBulk(true);
+    const r = await api<{ pushed: number; failed: number; errors: { error: string }[] }>("/api/store/shiprocket/push", "POST");
+    setBulk(false);
+    if (!r.ok) return alert(r.data.error || "Couldn't push");
+    alert(`${r.data.pushed} pushed to Shiprocket${r.data.failed ? `, ${r.data.failed} failed: ${r.data.errors[0]?.error ?? ""}` : ""}.`);
+    location.reload();
   }
 
   return (
     <div>
-      <div className="mb-3 flex justify-end"><a href="/api/store/orders/export" className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold"><Download className="size-4" /> Export CSV</a></div>
+      <div className="mb-3 flex flex-wrap justify-end gap-2">{waiting > 0 && <button onClick={pushAll} disabled={bulk} className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background disabled:opacity-50">{bulk ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} Push {waiting} to Shiprocket</button>}<a href="/api/store/orders/export" className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold"><Download className="size-4" /> Export CSV</a></div>
       <div className="flex gap-2 overflow-x-auto pb-1">
         {FILTERS.filter((s) => s === "all" || s === "new" || orders.some((o) => match(o, s))).map((s) => (
           <button key={s} onClick={() => setFilter(s)} className={cn("shrink-0 rounded-full border px-4 py-2 text-[13px] font-semibold whitespace-nowrap", filter === s ? "border-foreground bg-foreground text-background" : "border-border bg-card text-muted")}>
@@ -55,6 +74,8 @@ export function OrdersPanel({ orders, setOrders, openId }: { orders: O[]; setOrd
                 <span className={cn("rounded-full px-2.5 py-1 text-[11px] font-bold", PAY_COLOR[o.pay_status] ?? "bg-foreground/5 text-muted")}>
                   {o.pay_method.toUpperCase()} · {o.pay_status === "pending" && o.pay_method === "upi" ? "verify UTR" : PAY_LABEL[o.pay_status] ?? o.pay_status}
                 </span>
+                {o.ship?.sr && o.ship.status !== "CANCELED" ? <span className="inline-flex items-center gap-1 rounded-full bg-foreground/5 px-2.5 py-1 text-[11px] font-bold"><Truck className="size-3" /> {o.ship.awb ? `${o.ship.courier ?? "Courier"} · ${o.ship.status ?? ""}` : "In Shiprocket"}</span> : null}
+                {o.ship?.error ? <span className="rounded-full bg-red-500/10 px-2.5 py-1 text-[11px] font-bold text-red-600">Shiprocket error</span> : null}
               </div>
             </button>
           ))}
@@ -138,7 +159,9 @@ export function OrdersPanel({ orders, setOrders, openId }: { orders: O[]; setOrd
                 )}
               </div>
 
-              {["packed", "shipped", "out_for_delivery", "delivered"].includes(open.status) && (
+              <ShipBox key={open.id} order={open} sr={shiprocket} onChange={(u) => local(open, { ...(u.ship ? { ship: u.ship } : {}), ...(u.status ? { status: u.status } : {}), ...(u.tracking ? { tracking: u.tracking } : {}) })} />
+
+              {["packed", "shipped", "out_for_delivery", "delivered"].includes(open.status) && !(open.ship?.awb && open.ship.status !== "CANCELED") && (
                 <div className={cn(card, "space-y-2.5 p-4")}>
                   <p className="flex items-center gap-2 text-xs font-bold tracking-widest text-muted"><Truck className="size-4" /> TRACKING (shown to customer)</p>
                   <div className="grid gap-2 sm:grid-cols-2">

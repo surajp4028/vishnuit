@@ -1,0 +1,136 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import { AlertTriangle, ExternalLink, Loader2, Printer, RefreshCw, Send, Star, Truck, XCircle } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { api, card, inr } from "./ui";
+import type { Tracking } from "@/lib/order-status";
+
+export type Ship = {
+  sr?: number; shipment?: number; awb?: string; courier?: string; freight?: number; status?: string; label?: string; pickupAt?: string; etd?: string;
+  weight?: number; l?: number; b?: number; h?: number; cod?: boolean; amount?: number; error?: string; rto?: boolean; ref?: string;
+};
+export type SrInfo = { ready: boolean; weight: number; l: number; b: number; h: number };
+type Rate = { id: number; name: string; rate: number; cod: number; days: string; etd: string; rating: number; recommended: boolean };
+type Res = { ship?: Ship; status?: string; tracking?: Tracking | null; rates?: Rate[]; error?: string };
+
+const field = "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-foreground/40";
+const pill = "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold disabled:opacity-50";
+
+/** Shiprocket steps for one order: push → choose courier → label & tracking. */
+export function ShipBox({ order, sr, onChange }: {
+  order: { id: number; status: string; pay_method: string; pay_status: string; items: { qty: number }[]; ship?: Ship | null };
+  sr: SrInfo | null | undefined;
+  onChange: (u: { ship?: Ship; status?: string; tracking?: Tracking | null }) => void;
+}) {
+  const ship = order.ship ?? {};
+  const qty = order.items.reduce((n, i) => n + i.qty, 0) || 1;
+  const [box, setBox] = useState(() => ({ weight: String(sr ? Math.round(sr.weight * qty * 1000) / 1000 : 0.5), l: String(sr?.l ?? 25), b: String(sr?.b ?? 20), h: String(sr?.h ?? 5) }));
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const [rates, setRates] = useState<Rate[] | null>(null);
+
+  const closed = ["cancelled", "returned"].includes(order.status);
+  const unpaid = order.pay_method !== "cod" && order.pay_status !== "paid" && order.pay_status !== "verified";
+  const live = ship.sr && ship.status !== "CANCELED";
+
+  async function act(action: string, body: Record<string, unknown> = {}) {
+    setBusy(action); setErr("");
+    const r = await api<Res>(`/api/store/orders/${order.id}/ship`, "POST", { action, ...body });
+    setBusy("");
+    if (!r.ok) { setErr(r.data.error || "Shiprocket error"); return null; }
+    if (action === "rates") { setRates(r.data.rates ?? []); return r.data; }
+    onChange({ ship: r.data.ship, status: r.data.status, tracking: r.data.tracking });
+    if (action === "assign" || action === "cancel") setRates(null);
+    return r.data;
+  }
+
+  if (!sr) {
+    if (closed) return null;
+    return (
+      <div className={cn(card, "flex items-center gap-3 p-4 text-sm")}>
+        <Truck className="size-5 shrink-0 text-muted" />
+        <p className="flex-1 text-muted">Ship with Shiprocket in one tap.</p>
+        <Link href="/seller/shipping" className="font-semibold underline">Connect</Link>
+      </div>
+    );
+  }
+  if (closed && !live) return null;
+
+  return (
+    <div className={cn(card, "space-y-3 p-4")}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-xs font-bold tracking-widest text-muted"><Truck className="size-4" /> SHIPROCKET</p>
+        {live && <span className="rounded-full bg-foreground/5 px-2.5 py-1 text-[11px] font-bold">{ship.status ?? "NEW"}</span>}
+      </div>
+
+      {!sr.ready && <p className="text-sm text-amber-700">Finish setup (pickup address) in <Link href="/seller/shipping" className="font-semibold underline">Seller → Shiprocket</Link>.</p>}
+      {ship.rto && <p className="flex items-center gap-2 rounded-xl bg-rose-500/10 px-3 py-2 text-sm font-medium text-rose-700"><AlertTriangle className="size-4 shrink-0" /> Return to origin (RTO) — the parcel is coming back to you.</p>}
+      {(err || ship.error) && <p className="rounded-xl bg-red-500/10 px-3 py-2 text-sm font-medium text-red-600">{err || ship.error}</p>}
+
+      {/* 1. Not in Shiprocket yet */}
+      {!live && sr.ready && (unpaid ? (
+        <p className="text-sm text-muted">Mark the payment as received first — then you can ship this order.</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-4 gap-2">
+            {([["weight", "Weight kg"], ["l", "L cm"], ["b", "W cm"], ["h", "H cm"]] as const).map(([k, l]) => (
+              <label key={k} className="text-[11px] font-semibold text-muted">{l}<input inputMode="decimal" value={box[k]} onChange={(e) => setBox({ ...box, [k]: e.target.value })} className={cn(field, "mt-1")} /></label>
+            ))}
+          </div>
+          <button disabled={!!busy} onClick={() => act("push", { weight: Number(box.weight), l: Number(box.l), b: Number(box.b), h: Number(box.h) })} className={cn(pill, "bg-foreground text-background")}>
+            {busy === "push" ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} {ship.status === "CANCELED" ? "Push again to Shiprocket" : "Push to Shiprocket"}
+          </button>
+          <p className="text-xs text-muted">{order.pay_method === "cod" && !unpaid ? "Goes as COD — the courier collects the full amount." : "Goes as Prepaid."}</p>
+        </>
+      ))}
+
+      {/* 2. In Shiprocket, no courier yet */}
+      {live && !ship.awb && (
+        <>
+          <p className="text-sm text-muted">In Shiprocket as order <b className="text-foreground">#{ship.sr}</b> · {ship.weight} kg · {ship.cod ? `COD ${inr(ship.amount ?? 0)}` : "Prepaid"}</p>
+          {!rates ? (
+            <button disabled={!!busy} onClick={() => act("rates")} className={cn(pill, "bg-foreground text-background")}>{busy === "rates" ? <Loader2 className="size-4 animate-spin" /> : <Truck className="size-4" />} Choose courier</button>
+          ) : (
+            <div className="max-h-80 space-y-2 overflow-y-auto">
+              {rates.map((c) => (
+                <div key={c.id} className={cn("flex items-center gap-3 rounded-2xl border p-3", c.recommended ? "border-emerald-500/50 bg-emerald-500/[.04]" : "border-border")}>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">{c.name}{c.recommended && <span className="ml-1.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">Recommended</span>}</p>
+                    <p className="text-xs text-muted">{c.etd ? `Delivery by ${c.etd}` : c.days ? `${c.days} days` : ""}{c.rating ? <> · <Star className="inline size-3 -translate-y-px" /> {c.rating.toFixed(1)}</> : null}{c.cod ? ` · incl. COD ${inr(c.cod)}` : ""}</p>
+                  </div>
+                  <button disabled={!!busy} onClick={() => confirm(`Book ${c.name} for ${inr(c.rate)}? It's charged to your Shiprocket wallet.`) && act("assign", { courier: c.id, rate: c.rate })} className={cn(pill, "shrink-0 bg-foreground px-3 py-1.5 text-background")}>
+                    {busy === "assign" ? <Loader2 className="size-4 animate-spin" /> : inr(c.rate)}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* 3. Courier booked */}
+      {live && ship.awb && (
+        <div className="space-y-1 text-sm">
+          <p><b>{ship.courier}</b> · AWB <span className="font-mono font-semibold">{ship.awb}</span></p>
+          {ship.freight ? <p className="text-muted">Courier charge {inr(ship.freight)} (from your Shiprocket wallet)</p> : null}
+          {ship.pickupAt && <p className="text-muted">Pickup: {ship.pickupAt}</p>}
+          {ship.etd && <p className="text-muted">Expected delivery: {ship.etd}</p>}
+        </div>
+      )}
+
+      {live && (
+        <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+          {ship.awb && (ship.label
+            ? <a href={ship.label} target="_blank" rel="noopener noreferrer" className={cn(pill, "border border-border")}><Printer className="size-4" /> Label</a>
+            : <button disabled={!!busy} onClick={() => act("label")} className={cn(pill, "border border-border")}>{busy === "label" ? <Loader2 className="size-4 animate-spin" /> : <Printer className="size-4" />} Make label</button>)}
+          {ship.awb && <a href={`https://shiprocket.co/tracking/${encodeURIComponent(ship.awb)}`} target="_blank" rel="noopener noreferrer" className={cn(pill, "border border-border")}><ExternalLink className="size-4" /> Track</a>}
+          {ship.awb && <button disabled={!!busy} onClick={() => act("track")} className={cn(pill, "border border-border")}>{busy === "track" ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh</button>}
+          {!["DELIVERED", "IN TRANSIT", "OUT FOR DELIVERY", "PICKED UP", "SHIPPED"].includes(ship.status ?? "") && (
+            <button disabled={!!busy} onClick={() => confirm("Cancel this shipment in Shiprocket? Your order here stays open, and you can push it again.") && act("cancel")} className={cn(pill, "text-red-600")}><XCircle className="size-4" /> Cancel in Shiprocket</button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
