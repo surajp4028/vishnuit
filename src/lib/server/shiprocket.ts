@@ -23,11 +23,14 @@ export type SrConfig = {
   weight: number; l: number; b: number; h: number; // per-item default weight (kg) and box size (cm)
   auto: boolean; hook: string; connectedAt: string | null;
 };
+/** One courier scan: when, what happened, where (e.g. "Consignee not available" at Jaipur hub). */
+export type Scan = { at: string; act: string; loc: string; st: string };
 export type Ship = {
   sr?: number; shipment?: number; awb?: string; courier?: string; courierId?: number; freight?: number;
   status?: string; statusId?: number; label?: string; manifest?: string; pickupAt?: string; etd?: string;
   weight?: number; l?: number; b?: number; h?: number; cod?: boolean; amount?: number;
   error?: string; pushedAt?: string; updatedAt?: string; rto?: boolean; tries?: number; ref?: string;
+  scans?: Scan[]; // courier history, newest first
 };
 
 const parse = <T,>(v: unknown, d: T): T => { if (v == null) return d; if (typeof v === "string") { try { return JSON.parse(v) as T; } catch { return d; } } return v as T; };
@@ -348,11 +351,32 @@ export async function setTracking(orderId: number, ship: Ship) {
   await exec("UPDATE store_orders SET tracking=? WHERE id=?", [JSON.stringify({ courier: ship.courier || "Courier", number: ship.awb, url: trackUrl(ship.awb) }), orderId]);
 }
 
+/** Shiprocket sends scans as {date, activity, location, status, "sr-status-label"} (webhook `scans`, tracking `shipment_track_activities`). */
+export function readScans(raw: unknown): Scan[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((x) => {
+    const r = (x ?? {}) as Record<string, unknown>;
+    return {
+      at: String(r.date ?? r["sr-status-date"] ?? "").slice(0, 40),
+      act: String(r.activity ?? r.status ?? "").trim().slice(0, 240),
+      loc: String(r.location ?? "").trim().slice(0, 120),
+      st: String(r["sr-status-label"] ?? r.status ?? "").trim().slice(0, 60),
+    };
+  }).filter((x) => x.act || x.st);
+}
+const scanTime = (v: string) => { const t = Date.parse(v.replace(" ", "T")); return Number.isNaN(t) ? 0 : t; };
+function mergeScans(old: Scan[] = [], add: Scan[]) {
+  const seen = new Set<string>();
+  return [...add, ...old].filter((x) => { const k = `${x.at}|${x.act}|${x.loc}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => scanTime(b.at) - scanTime(a.at)).slice(0, 60);
+}
+
 /**
  * Applies a courier status (from the webhook or a refresh): saves it on the shipment and moves the
  * order forward (packed → shipped → out for delivery → delivered, or returned after RTO).
  */
-export async function applyCourierStatus(store: { id: number; name: string; handle: string }, order: { id: number; status: string }, ship: Ship, u: { name: string; id?: number; etd?: string; awb?: string; courier?: string }) {
+export async function applyCourierStatus(store: { id: number; name: string; handle: string }, order: { id: number; status: string }, ship: Ship, u: { name: string; id?: number; etd?: string; awb?: string; courier?: string; scans?: Scan[] }) {
+  if (u.scans?.length) ship.scans = mergeScans(ship.scans, u.scans);
   const { setOrderStatus } = await import("@/lib/server/order-update");
   if (u.awb && !ship.awb) ship.awb = u.awb;
   if (u.courier) ship.courier = u.courier;
@@ -371,11 +395,11 @@ export async function applyCourierStatus(store: { id: number; name: string; hand
 export async function refreshTracking(store: { id: number; name: string; handle: string }, c: SrConfig, order: { id: number; status: string }, ship: Ship) {
   if (!ship.awb && !ship.shipment) return ship;
   const path = ship.awb ? `courier/track/awb/${encodeURIComponent(ship.awb)}` : `courier/track/shipment/${ship.shipment}`;
-  const j = await sr<{ tracking_data?: { track_status?: number; shipment_status?: number; shipment_track?: { current_status?: string; awb_code?: string; courier_name?: string; edd?: string }[]; etd?: string; error?: string } }>(store.id, c, path);
+  const j = await sr<{ tracking_data?: { track_status?: number; shipment_status?: number; shipment_track?: { current_status?: string; awb_code?: string; courier_name?: string; edd?: string }[]; shipment_track_activities?: unknown; etd?: string; error?: string } }>(store.id, c, path);
   const t = j.tracking_data;
   const cur = t?.shipment_track?.[0];
   if (!t || !cur?.current_status) return ship; // no scans yet
-  await applyCourierStatus(store, order, ship, { name: cur.current_status, id: t.shipment_status, etd: t.etd || cur.edd, awb: cur.awb_code || undefined, courier: cur.courier_name || undefined });
+  await applyCourierStatus(store, order, ship, { name: cur.current_status, id: t.shipment_status, etd: t.etd || cur.edd, awb: cur.awb_code || undefined, courier: cur.courier_name || undefined, scans: readScans(t.shipment_track_activities) });
   return ship;
 }
 

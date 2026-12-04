@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
-import { BadgeCheck, ChevronLeft, Download, Loader2, Send, FileText, Inbox, Phone, Truck, Undo2, X } from "lucide-react";
+import { BadgeCheck, ChevronLeft, Copy, Download, Loader2, Send, FileText, Inbox, Phone, Truck, Undo2, X } from "lucide-react";
 import { ORDER_COLOR, ORDER_FLOW, ORDER_LABEL, PAY_COLOR, PAY_LABEL, PAY_STATUSES, type StatusLog, type Tracking } from "@/lib/order-status";
 import { FaWhatsapp } from "react-icons/fa6";
 import { cn } from "@/lib/utils";
 import { api, card, inr } from "./ui";
-import { ShipBox, type Ship, type SrInfo } from "./ship-box";
+import { deliveryFailed, ShipBox, type Ship, type SrInfo } from "./ship-box";
 export type { SrInfo } from "./ship-box";
 
 export type O = {
@@ -74,7 +74,9 @@ export function OrdersPanel({ orders, setOrders, openId, shiprocket }: { orders:
                 <span className={cn("rounded-full px-2.5 py-1 text-[11px] font-bold", PAY_COLOR[o.pay_status] ?? "bg-foreground/5 text-muted")}>
                   {o.pay_method.toUpperCase()} · {o.pay_status === "pending" && o.pay_method === "upi" ? "verify UTR" : PAY_LABEL[o.pay_status] ?? o.pay_status}
                 </span>
-                {o.ship?.sr && o.ship.status !== "CANCELED" ? <span className="inline-flex items-center gap-1 rounded-full bg-foreground/5 px-2.5 py-1 text-[11px] font-bold"><Truck className="size-3" /> {o.ship.awb ? `${o.ship.courier ?? "Courier"} · ${o.ship.status ?? ""}` : "In Shiprocket"}</span> : null}
+                {o.tracking?.number ? <span className="inline-flex items-center gap-1 rounded-full bg-foreground/5 px-2.5 py-1 text-[11px] font-bold"><Truck className="size-3" /> {o.tracking.courier || "Courier"} · <span className="font-mono">{o.tracking.number}</span>{o.ship?.awb && o.ship.status && o.ship.status !== "CANCELED" ? ` · ${o.ship.status}` : ""}</span> : o.ship?.sr && o.ship.status !== "CANCELED" ? <span className="inline-flex items-center gap-1 rounded-full bg-foreground/5 px-2.5 py-1 text-[11px] font-bold"><Truck className="size-3" /> In Shiprocket</span> : null}
+                {deliveryFailed(o.ship) ? <span className="rounded-full bg-red-500/10 px-2.5 py-1 text-[11px] font-bold text-red-600">Delivery failed</span> : null}
+                {o.ship?.rto ? <span className="rounded-full bg-rose-500/10 px-2.5 py-1 text-[11px] font-bold text-rose-600">RTO</span> : null}
                 {o.ship?.error ? <span className="rounded-full bg-red-500/10 px-2.5 py-1 text-[11px] font-bold text-red-600">Shiprocket error</span> : null}
               </div>
             </button>
@@ -85,7 +87,7 @@ export function OrdersPanel({ orders, setOrders, openId, shiprocket }: { orders:
       {open && (
         // Right-side panel (full screen on phones); tap outside to close.
         <div onClick={() => openOrder(null)} className="fixed inset-0 z-[80] flex justify-end bg-black/40 backdrop-blur-[2px] animate-[fadeIn_.2s_ease]">
-          <div onClick={(e) => e.stopPropagation()} className="flex h-full w-full animate-[slideInRight_.32s_cubic-bezier(.2,.8,.2,1)] flex-col bg-background shadow-[-30px_0_80px_-20px_rgba(0,0,0,.35)] sm:max-w-xl sm:rounded-l-[2rem] sm:border-l sm:border-border">
+          <div onClick={(e) => e.stopPropagation()} className="flex h-full w-full animate-[slideInRight_.32s_cubic-bezier(.2,.8,.2,1)] flex-col bg-background shadow-[-30px_0_80px_-20px_rgba(0,0,0,.35)] sm:max-w-xl sm:border-l sm:border-border">
             <header className="flex items-center gap-3 border-b border-border px-4 py-3">
               <button onClick={() => openOrder(null)} aria-label="Close" className="grid size-10 place-items-center rounded-full hover:bg-foreground/5"><ChevronLeft className="size-5 sm:hidden" /><X className="hidden size-5 sm:block" /></button>
               <div className="flex-1"><h2 className="font-display text-lg font-bold">Order #{open.order_no}</h2><p className="text-xs text-muted">{when(open.created_at)}</p></div>
@@ -161,17 +163,49 @@ export function OrdersPanel({ orders, setOrders, openId, shiprocket }: { orders:
 
               <ShipBox key={open.id} order={open} sr={shiprocket} onChange={(u) => local(open, { ...(u.ship ? { ship: u.ship } : {}), ...(u.status ? { status: u.status } : {}), ...(u.tracking ? { tracking: u.tracking } : {}) })} />
 
-              {["packed", "shipped", "out_for_delivery", "delivered"].includes(open.status) && !(open.ship?.awb && open.ship.status !== "CANCELED") && (
-                <div className={cn(card, "space-y-2.5 p-4")}>
-                  <p className="flex items-center gap-2 text-xs font-bold tracking-widest text-muted"><Truck className="size-4" /> TRACKING (shown to customer)</p>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <input value={trk.courier} onChange={(e) => setTrk({ ...trk, courier: e.target.value })} placeholder="Courier e.g. Delhivery" className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-foreground/40" />
-                    <input value={trk.number} onChange={(e) => setTrk({ ...trk, number: e.target.value })} placeholder="Tracking / AWB number" className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-foreground/40" />
+              {(() => {
+                // What the customer sees in My Orders + emails. Shiprocket fills it after booking; otherwise the seller types it.
+                const viaSr = Boolean(open.ship?.awb && open.ship.status !== "CANCELED");
+                const t = open.tracking;
+                const closed = open.status === "cancelled" || open.status === "returned";
+                if (closed && !t?.number) return null;
+                const before = ["new", "confirmed", "processing", "packed"].includes(open.status);
+                const waText = t?.number ? `Hi ${open.name}, your order #${open.order_no} has been shipped via ${t.courier || "courier"}. Tracking number (AWB): ${t.number}${t.url ? `\nTrack here: ${t.url}` : ""}` : "";
+                const save = async (ship: boolean) => {
+                  const body: Partial<O> = { tracking: trk, ...(ship && before ? { status: "shipped" } : {}) };
+                  const r = await api(`/api/store/orders/${open.id}`, "PATCH", body);
+                  if (r.ok) local(open, body); else alert((r.data as { error?: string }).error || "Could not save");
+                };
+                return (
+                  <div className={cn(card, "space-y-2.5 p-4")}>
+                    <p className="flex items-center gap-2 text-xs font-bold tracking-widest text-muted"><Truck className="size-4" /> TRACKING (shown to customer)</p>
+                    {t?.number && (
+                      <div className="rounded-xl bg-foreground/[.04] px-3 py-2.5 text-sm">
+                        <p><b>{t.courier || "Courier"}</b> · AWB <span className="font-mono font-semibold">{t.number}</span>
+                          <button type="button" onClick={() => navigator.clipboard.writeText(t.number)} className="ml-2 inline-flex items-center gap-1 align-middle text-xs font-semibold text-muted hover:text-foreground"><Copy className="size-3.5" /> Copy</button></p>
+                        {t.url && <a href={t.url} target="_blank" rel="noopener noreferrer" className="mt-1 block truncate text-xs font-semibold underline">{t.url}</a>}
+                        <a href={`https://wa.me/${open.phone.replace(/\D/g, "")}?text=${encodeURIComponent(waText)}`} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#25D366] px-3.5 py-1.5 text-xs font-semibold text-white"><FaWhatsapp className="size-3.5" /> Send tracking on WhatsApp</a>
+                      </div>
+                    )}
+                    {viaSr ? (
+                      <p className="text-xs text-muted">Filled in from Shiprocket automatically.</p>
+                    ) : !closed && (
+                      <>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <input value={trk.courier} onChange={(e) => setTrk({ ...trk, courier: e.target.value })} placeholder="Courier e.g. Delhivery" className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-foreground/40" />
+                          <input value={trk.number} onChange={(e) => setTrk({ ...trk, number: e.target.value })} placeholder="Tracking / AWB number" className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-foreground/40" />
+                        </div>
+                        <input value={trk.url} onChange={(e) => setTrk({ ...trk, url: e.target.value })} placeholder="Tracking link (optional) https://…" className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-foreground/40" />
+                        <div className="flex flex-wrap gap-2">
+                          {before && <button onClick={() => trk.number.trim() ? save(true) : alert("Enter the tracking / AWB number first.")} className="rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background">Save & mark shipped</button>}
+                          <button onClick={() => save(false)} className={cn("rounded-full px-4 py-2 text-sm font-semibold", before ? "border border-border" : "bg-foreground text-background")}>Save tracking</button>
+                        </div>
+                        {before && <p className="text-xs text-muted">“Mark shipped” also emails the customer their tracking details.</p>}
+                      </>
+                    )}
                   </div>
-                  <input value={trk.url} onChange={(e) => setTrk({ ...trk, url: e.target.value })} placeholder="Tracking link (optional) https://…" className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-foreground/40" />
-                  <button onClick={async () => { const r = await api(`/api/store/orders/${open.id}`, "PATCH", { tracking: trk }); if (r.ok) { patch(open, { tracking: trk }); } else alert((r.data as { error?: string }).error || "Could not save"); }} className="rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background">Save tracking</button>
-                </div>
-              )}
+                );
+              })()}
 
               <div className={cn(card, "space-y-2 p-4")}>
                 <p className="text-xs font-bold tracking-widest text-muted">PRIVATE NOTE</p>

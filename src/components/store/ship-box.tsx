@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ExternalLink, Loader2, Printer, RefreshCw, Send, Star, Truck, XCircle } from "lucide-react";
+import { AlertTriangle, ChevronDown, ExternalLink, Loader2, MapPin, Printer, RefreshCw, Send, Star, Truck, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, card, inr } from "./ui";
 import type { Tracking } from "@/lib/order-status";
@@ -9,7 +9,10 @@ import type { Tracking } from "@/lib/order-status";
 export type Ship = {
   sr?: number; shipment?: number; awb?: string; courier?: string; freight?: number; status?: string; label?: string; pickupAt?: string; etd?: string;
   weight?: number; l?: number; b?: number; h?: number; cod?: boolean; amount?: number; error?: string; rto?: boolean; ref?: string;
+  statusId?: number; scans?: { at: string; act: string; loc: string; st: string }[];
 };
+/** Delivery attempt failed (NDR) — the courier will retry or return it unless the seller acts. */
+export const deliveryFailed = (s?: Ship | null) => Boolean(s?.awb && s.status !== "CANCELED" && !s.rto && (s.statusId === 21 || /UNDELIVERED|NDR|FAILED/.test(s.status ?? "")));
 export type SrInfo = { ready: boolean; weight: number; l: number; b: number; h: number };
 type Rate = { id: number; name: string; rate: number; cod: number; days: string; etd: string; rating: number; recommended: boolean };
 type Res = { ship?: Ship; status?: string; tracking?: Tracking | null; rates?: Rate[]; error?: string };
@@ -32,6 +35,7 @@ export function ShipBox({ order, sr, onChange }: {
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [rates, setRates] = useState<Rate[] | null>(null);
+  const [allScans, setAllScans] = useState(false);
 
   const closed = ["cancelled", "returned"].includes(order.status);
   const unpaid = order.pay_method !== "cod" && order.pay_status !== "paid" && order.pay_status !== "verified";
@@ -68,6 +72,13 @@ export function ShipBox({ order, sr, onChange }: {
       </div>
 
       {!sr.ready && <p className="text-sm text-amber-700">Finish setup (pickup address) in <Link href="/seller/shipping" className="font-semibold underline">Seller → Shiprocket</Link>.</p>}
+      {deliveryFailed(ship) && (
+        <div className="rounded-xl bg-red-500/10 px-3 py-2.5 text-sm text-red-700">
+          <p className="flex items-center gap-2 font-bold"><AlertTriangle className="size-4 shrink-0" /> Delivery attempt failed</p>
+          {ship.scans?.[0]?.act && <p className="mt-1">Courier says: “{ship.scans[0].act}”</p>}
+          <p className="mt-1 text-xs">Call or WhatsApp the customer to confirm address/time. Re-attempt or RTO can be requested in Shiprocket → NDR.</p>
+        </div>
+      )}
       {ship.rto && <p className="flex items-center gap-2 rounded-xl bg-rose-500/10 px-3 py-2 text-sm font-medium text-rose-700"><AlertTriangle className="size-4 shrink-0" /> Return to origin (RTO) — the parcel is coming back to you.</p>}
       {(err || ship.error) && <p className="rounded-xl bg-red-500/10 px-3 py-2 text-sm font-medium text-red-600">{err || ship.error}</p>}
 
@@ -122,6 +133,25 @@ export function ShipBox({ order, sr, onChange }: {
         </div>
       )}
 
+      {/* Courier history: every scan with time and place, newest first */}
+      {live && ship.awb && (ship.scans?.length ? (
+        <div className="border-t border-border pt-3">
+          <p className="mb-2 text-xs font-bold tracking-widest text-muted">TRACKING HISTORY</p>
+          <ol className="relative space-y-3 pl-5 before:absolute before:top-1.5 before:bottom-1.5 before:left-[5px] before:w-px before:bg-border">
+            {(allScans ? ship.scans : ship.scans.slice(0, 4)).map((x, k) => (
+              <li key={`${x.at}-${k}`} className="relative text-sm">
+                <span className={cn("absolute top-1.5 -left-5 size-[11px] rounded-full border-2 border-background", k === 0 ? "bg-emerald-500" : "bg-foreground/25")} />
+                <p className={cn("leading-snug", k === 0 && "font-semibold")}>{x.act || x.st}</p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">{x.loc && <><MapPin className="size-3" />{x.loc} ·</>}{x.at}{x.st && x.act && x.st.toLowerCase() !== x.act.toLowerCase() ? <> · <span className="font-semibold">{x.st}</span></> : null}</p>
+              </li>
+            ))}
+          </ol>
+          {ship.scans.length > 4 && <button onClick={() => setAllScans(!allScans)} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-muted hover:text-foreground"><ChevronDown className={cn("size-3.5 transition", allScans && "rotate-180")} />{allScans ? "Show less" : `Show all ${ship.scans.length} updates`}</button>}
+        </div>
+      ) : (
+        <p className="border-t border-border pt-3 text-xs text-muted">Tracking history appears after the courier's first scan (pickup). Tap Refresh to check.</p>
+      ))}
+
       {live && (
         <div className="flex flex-wrap gap-2 border-t border-border pt-3">
           {ship.awb && (ship.label
@@ -129,7 +159,8 @@ export function ShipBox({ order, sr, onChange }: {
             : <button disabled={!!busy} onClick={() => act("label")} className={cn(pill, "border border-border")}>{busy === "label" ? <Loader2 className="size-4 animate-spin" /> : <Printer className="size-4" />} Make label</button>)}
           {ship.awb && <a href={`https://shiprocket.co/tracking/${encodeURIComponent(ship.awb)}`} target="_blank" rel="noopener noreferrer" className={cn(pill, "border border-border")}><ExternalLink className="size-4" /> Track</a>}
           {ship.awb && <button disabled={!!busy} onClick={() => act("track")} className={cn(pill, "border border-border")}>{busy === "track" ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh</button>}
-          {!["DELIVERED", "IN TRANSIT", "OUT FOR DELIVERY", "PICKED UP", "SHIPPED"].includes(ship.status ?? "") && (
+          {/* Only before the courier has the parcel (no scans yet, order not shipped) */}
+          {!ship.scans?.length && !["shipped", "out_for_delivery", "delivered"].includes(order.status) && !["DELIVERED", "IN TRANSIT", "OUT FOR DELIVERY", "PICKED UP", "SHIPPED", "UNDELIVERED"].includes(ship.status ?? "") && (
             <button disabled={!!busy} onClick={() => confirm("Cancel this shipment in Shiprocket? Your order here stays open, and you can push it again.") && act("cancel")} className={cn(pill, "text-red-600")}><XCircle className="size-4" /> Cancel in Shiprocket</button>
           )}
         </div>

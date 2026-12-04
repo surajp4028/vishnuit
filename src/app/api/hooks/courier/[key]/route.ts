@@ -1,5 +1,5 @@
 import { queryOne } from "@/lib/server/db";
-import { applyCourierStatus, orderShip, type Ship } from "@/lib/server/shiprocket";
+import { applyCourierStatus, orderShip, readScans, type Ship } from "@/lib/server/shiprocket";
 
 /*
  * Shiprocket tracking webhook — one URL per merchant (the key identifies the store).
@@ -32,7 +32,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ key: st
   const id = b.shipment_status_id != null ? Number(b.shipment_status_id) : undefined;
   if (!name && id == null) return ok();
   try {
-    await applyCourierStatus(store, o, ship, { name, id, etd: b.etd ? String(b.etd) : undefined, awb: awb || undefined, courier: b.courier_name ? String(b.courier_name) : undefined });
+    await applyCourierStatus(store, o, ship, { name, id, etd: b.etd ? String(b.etd) : undefined, awb: awb || undefined, courier: b.courier_name ? String(b.courier_name) : undefined, scans: readScans(b.scans) });
   } catch (e) { console.error("courier hook", store.id, (e as Error).message); }
   return ok();
 }
