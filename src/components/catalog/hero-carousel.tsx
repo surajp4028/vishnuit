@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 export type Slide = { id: string; url: string; title: string; subtitle: string; cta: string; link: string };
 
 /** Auto-sliding hero banners. Swipe on phones, arrows on desktop, pauses on hover/touch. */
-export function HeroCarousel({ slides, interval, fallbackLink }: { slides: Slide[]; interval: number; fallbackLink: string }) {
+export function HeroCarousel({ slides, interval, fallbackLink, frame = "sm:aspect-[21/9]" }: { slides: Slide[]; interval: number; fallbackLink: string; /** Aspect classes above phone size. */ frame?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -30,7 +30,7 @@ export function HeroCarousel({ slides, interval, fallbackLink }: { slides: Slide
         {slides.map((s, n) => {
           const href = s.link || fallbackLink;
           const inner = (
-            <div className="relative isolate aspect-[4/5] w-full overflow-hidden bg-[#0b0d12] text-white sm:aspect-[21/9]">
+            <div className={`relative isolate aspect-[4/5] w-full overflow-hidden bg-[#0b0d12] text-white ${frame}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={s.url} alt={s.title || ""} loading={n ? "lazy" : "eager"} className="absolute inset-0 -z-10 size-full object-cover" />
               {(s.title || s.subtitle || s.cta) && (
