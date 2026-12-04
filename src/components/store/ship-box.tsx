@@ -19,13 +19,16 @@ const pill = "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm fo
 
 /** Shiprocket steps for one order: push → choose courier → label & tracking. */
 export function ShipBox({ order, sr, onChange }: {
-  order: { id: number; status: string; pay_method: string; pay_status: string; items: { qty: number }[]; ship?: Ship | null };
+  order: { id: number; status: string; pay_method: string; pay_status: string; items: { qty: number }[]; ship?: Ship | null; box?: { weight: number; l: number; b: number; h: number } };
   sr: SrInfo | null | undefined;
   onChange: (u: { ship?: Ship; status?: string; tracking?: Tracking | null }) => void;
 }) {
   const ship = order.ship ?? {};
   const qty = order.items.reduce((n, i) => n + i.qty, 0) || 1;
-  const [box, setBox] = useState(() => ({ weight: String(sr ? Math.round(sr.weight * qty * 1000) / 1000 : 0.5), l: String(sr?.l ?? 25), b: String(sr?.b ?? 20), h: String(sr?.h ?? 5) }));
+  // Server suggests the parcel from each product's weight/size; otherwise store default × items.
+  const [box, setBox] = useState(() => order.box
+    ? { weight: String(order.box.weight), l: String(order.box.l), b: String(order.box.b), h: String(order.box.h) }
+    : { weight: String(sr ? Math.round(sr.weight * qty * 1000) / 1000 : 0.5), l: String(sr?.l ?? 25), b: String(sr?.b ?? 20), h: String(sr?.h ?? 5) });
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [rates, setRates] = useState<Rate[] | null>(null);

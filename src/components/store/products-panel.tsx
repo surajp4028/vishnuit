@@ -12,7 +12,7 @@ export type P = {
   id: number; category_id: number | null; name: string; slug: string; description: string | null; price: number; compare_price: number | null;
   sku: string | null; stock: number | null; images: string[]; options: { name: string; values: string[]; swatches?: Record<string, string> }[];
   variants: Variant[]; status: "active" | "draft"; featured: boolean;
-  gst_rate?: number | null; hsn?: string | null; low_stock?: number | null; related?: number[]; video?: string | null;
+  gst_rate?: number | null; hsn?: string | null; low_stock?: number | null; ship_box?: { w: number | null; l: number | null; b: number | null; h: number | null } | null; related?: number[]; video?: string | null;
 };
 export type C = { id: number; name: string; slug: string; parent_id?: number | null; sort?: number };
 
@@ -230,6 +230,8 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
     name: initial ? initial.name : copyFrom ? `${copyFrom.name} (copy)` : "",
     price: src ? String(src.price) : "", compare_price: src?.compare_price ? String(src.compare_price) : "",
     description: src?.description ?? "", sku: initial?.sku ?? "", gst_rate: src?.gst_rate == null ? "" : String(Number(src.gst_rate)), hsn: src?.hsn ?? "",
+    weight: src?.ship_box?.w == null ? "" : String(src.ship_box.w), length: src?.ship_box?.l == null ? "" : String(src.ship_box.l),
+    width: src?.ship_box?.b == null ? "" : String(src.ship_box.b), height: src?.ship_box?.h == null ? "" : String(src.ship_box.h),
     stock: src?.stock == null ? "" : String(src.stock), low_stock: src?.low_stock == null ? "" : String(src.low_stock),
     category_id: src?.category_id ?? null as number | null, images: src?.images ?? [], status: initial?.status ?? "active", featured: initial?.featured ?? false,
     options: (src?.options ?? []).map((o) => ({ name: o.name, values: [...o.values], swatches: o.swatches ?? {} })) as Opt[],
@@ -401,6 +403,16 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
               <Field label="Low stock alert at" hint="Shows “Only X left” and a low-stock badge"><input value={f.low_stock} onChange={(e) => set("low_stock", e.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="5" className={input} /></Field>
             </div>
             {totalStock != null && <p className={cn("rounded-xl px-3 py-2 text-xs font-semibold", totalStock === 0 ? "bg-red-500/10 text-red-600" : totalStock <= (Number(f.low_stock) || 5) ? "bg-amber-500/10 text-amber-700" : "bg-emerald-500/10 text-emerald-700")}>{totalStock === 0 ? "Out of stock" : `${totalStock} units in stock${totalStock <= (Number(f.low_stock) || 5) ? " — running low" : ""}`}</p>}
+          </div>
+
+          <div className={section}>
+            {h("Shipping (optional)", "Packed weight and box size, used when you push orders to Shiprocket. Leave empty to use your default package from Seller → Shiprocket.")}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {([["weight", "Weight (kg)", "0.3"], ["length", "Length (cm)", "25"], ["width", "Width (cm)", "20"], ["height", "Height (cm)", "3"]] as const).map(([k, l, ph]) => (
+                <Field key={k} label={l}><input value={f[k]} onChange={(e) => set(k, e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder={ph} className={input} /></Field>
+              ))}
+            </div>
+            <p className="text-xs text-muted">Weigh it packed (with the poly bag/box). Couriers charge on the higher of actual weight and volume weight (L×W×H ÷ 5000).</p>
           </div>
 
           <div className={section}>

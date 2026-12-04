@@ -115,7 +115,7 @@ export function ShiprocketSettings() {
 
         <div className={cn(card, "space-y-3 p-5")}>
           <p className="font-display text-lg font-bold">Default package</p>
-          <p className="text-sm text-muted">Used when you push an order (weight × number of items). You can change it on each order before pushing.</p>
+          <p className="text-sm text-muted">For products that don't have their own weight/size (Products → Shipping). You can still change the parcel on each order before pushing.</p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {([["weight", "Weight / item (kg)"], ["l", "Length (cm)"], ["b", "Width (cm)"], ["h", "Height (cm)"]] as const).map(([k, l]) => (
               <label key={k} className="text-xs font-semibold text-muted">{l}<input className={cn(input, "mt-1 px-3 py-2.5")} inputMode="decimal" value={box[k]} onChange={(e) => setBox({ ...box, [k]: e.target.value })} /></label>

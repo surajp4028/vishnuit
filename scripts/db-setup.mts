@@ -84,6 +84,8 @@ for (const sql of [
   "ALTER TABLE store_orders ADD COLUMN ship JSON NULL AFTER tracking",
   "ALTER TABLE store_orders ADD COLUMN ship_awb VARCHAR(40) NULL AFTER ship",
   "ALTER TABLE store_orders ADD INDEX idx_ship_awb (ship_awb)",
+  // Optional shipping weight (kg) and box size (cm) per product, for Shiprocket.
+  "ALTER TABLE store_products ADD COLUMN ship_box JSON NULL AFTER hsn",
 ]) {
   try { await conn.query(sql); console.log("✓ migrated:", sql.slice(0, 60)); }
   catch (e) { if (!["ER_DUP_FIELDNAME", "ER_DUP_KEYNAME"].includes((e as { code?: string }).code ?? "")) throw e; }

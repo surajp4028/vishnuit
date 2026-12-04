@@ -24,8 +24,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const d = p.data;
     const video = await ownVideo(store.id, d.video); // ignore keys that weren't uploaded through the library
     await exec(
-      "UPDATE store_products SET category_id=?, name=?, description=?, price=?, compare_price=?, gst_rate=?, hsn=?, sku=?, stock=?, low_stock=?, images=?, video=?, options=?, variants=?, related=?, status=?, featured=? WHERE id=? AND store_id=?",
-      [d.category_id, d.name, d.description, d.price, d.compare_price, d.gst_rate, d.hsn, d.sku, d.stock, d.low_stock, JSON.stringify(d.images), video, JSON.stringify(d.options), JSON.stringify(d.variants), JSON.stringify(await ownIds(store.id, d.related.filter((r) => r !== id))), d.status, d.featured, id, store.id],
+      "UPDATE store_products SET category_id=?, name=?, description=?, price=?, compare_price=?, gst_rate=?, hsn=?, ship_box=?, sku=?, stock=?, low_stock=?, images=?, video=?, options=?, variants=?, related=?, status=?, featured=? WHERE id=? AND store_id=?",
+      [d.category_id, d.name, d.description, d.price, d.compare_price, d.gst_rate, d.hsn, d.ship_box ? JSON.stringify(d.ship_box) : null, d.sku, d.stock, d.low_stock, JSON.stringify(d.images), video, JSON.stringify(d.options), JSON.stringify(d.variants), JSON.stringify(await ownIds(store.id, d.related.filter((r) => r !== id))), d.status, d.featured, id, store.id],
     );
     await mergeIntoLibrary(store.id, p.data.options).catch(() => {});
   }

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { exec, queryOne } from "@/lib/server/db";
+import { exec, query, queryOne } from "@/lib/server/db";
 import { decryptSecret, encryptSecret } from "@/lib/server/catalog";
 import { stateName } from "@/lib/gst-states";
 
@@ -201,9 +201,41 @@ export function orderBody(o: OrderRow, c: SrConfig, box: { weight: number; l: nu
   };
 }
 
-export function defaultBox(o: { items: unknown }, c: SrConfig) {
-  const qty = parse<Item[]>(o.items, []).reduce((n, i) => n + (Number(i.qty) || 1), 0) || 1;
-  return { weight: Math.min(100, r2(c.weight * qty)), l: c.l, b: c.b, h: c.h };
+type Box = { weight: number; l: number; b: number; h: number };
+type ProdBox = { w: number | null; l: number | null; b: number | null; h: number | null } | null;
+
+/**
+ * Suggested parcel for an order: each product's own weight/size (Seller → Products → Shipping),
+ * or the store default where a product has none. Items are stacked: longest length, widest width,
+ * heights added up. Weight = sum of item weights.
+ */
+export function boxFor(items: { id: number; qty: number }[], c: Pick<SrConfig, "weight" | "l" | "b" | "h">, prods: Map<number, ProdBox>): Box {
+  let weight = 0, l = 0, b = 0, h = 0;
+  for (const i of items) {
+    const p = prods.get(Number(i.id)) ?? null;
+    const q = Number(i.qty) || 1;
+    weight += (p?.w ?? c.weight) * q;
+    l = Math.max(l, p?.l ?? c.l);
+    b = Math.max(b, p?.b ?? c.b);
+    h += (p?.h ?? c.h) * q;
+  }
+  if (!items.length) return { weight: c.weight, l: c.l, b: c.b, h: c.h };
+  return { weight: Math.min(100, r2(Math.max(0.01, weight))), l: r2(l), b: r2(b), h: Math.min(300, r2(h)) };
+}
+
+/** Product boxes for a set of product ids in one query. */
+export async function productBoxes(storeId: number, ids: number[]) {
+  const uniq = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  const m = new Map<number, ProdBox>();
+  if (!uniq.length) return m;
+  const rows = await query<{ id: number; ship_box: unknown }>(`SELECT id, ship_box FROM store_products WHERE store_id=? AND id IN (${uniq.map(() => "?").join(",")})`, [storeId, ...uniq]);
+  for (const r of rows) m.set(Number(r.id), parse<ProdBox>(r.ship_box, null));
+  return m;
+}
+
+export async function defaultBox(storeId: number, o: { items: unknown }, c: SrConfig) {
+  const items = parse<{ id: number; qty: number }[]>(o.items, []);
+  return boxFor(items, c, await productBoxes(storeId, items.map((i) => i.id)));
 }
 
 /** Push one order to the merchant's Shiprocket (creates it there as a "New" order). */
@@ -211,7 +243,7 @@ export async function pushOrder(storeId: number, c: SrConfig, o: OrderRow, box?:
   if (!c.pickup) throw new SrError("Choose your pickup address in Seller → Shiprocket first.", 409);
   const ship = orderShip(o);
   if (ship.sr && ship.status !== "CANCELED") return ship;
-  const b = box ?? defaultBox(o, c);
+  const b = box ?? (await defaultBox(storeId, o, c));
   if (!(b.weight > 0) || [b.l, b.b, b.h].some((x) => !(x > 0.5))) throw new SrError("Enter the package weight (kg) and a size above 0.5 cm.", 422);
   // Shiprocket never accepts an order_id again (even after a cancel), so re-pushes get a suffix.
   const tries = (ship.tries ?? 0) + 1;
@@ -230,7 +262,7 @@ export async function pushOrder(storeId: number, c: SrConfig, o: OrderRow, box?:
 export type Rate = { id: number; name: string; rate: number; cod: number; days: string; etd: string; rating: number; recommended: boolean };
 export async function courierRates(storeId: number, c: SrConfig, o: OrderRow, ship: Ship): Promise<Rate[]> {
   const a = shipTo(o);
-  const qs = new URLSearchParams({ pickup_postcode: c.pickupPin, delivery_postcode: a.pincode, weight: String(ship.weight ?? defaultBox(o, c).weight), cod: ship.cod ? "1" : "0", declared_value: String(Math.round(Number(o.subtotal))) });
+  const qs = new URLSearchParams({ pickup_postcode: c.pickupPin, delivery_postcode: a.pincode, weight: String(ship.weight ?? (await defaultBox(storeId, o, c)).weight), cod: ship.cod ? "1" : "0", declared_value: String(Math.round(Number(o.subtotal))) });
   if (ship.sr) { qs.set("order_id", String(ship.sr)); }
   const j = await sr<{ data?: { available_courier_companies?: Record<string, unknown>[]; recommended_courier_company_id?: number; shiprocket_recommended_courier_id?: number }; message?: string; status?: number }>(storeId, c, `courier/serviceability/?${qs}`);
   const list = j.data?.available_courier_companies ?? [];

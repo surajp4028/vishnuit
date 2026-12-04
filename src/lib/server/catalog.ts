@@ -106,6 +106,7 @@ export type Product = {
   options: { name: string; values: string[]; swatches?: Record<string, string> }[]; variants: { key: string; price: number | null; stock: number | null; sku?: string | null }[];
   status: "active" | "draft"; featured: boolean; created_at: string;
   gst_rate: number | null; hsn: string | null; low_stock: number | null;
+  ship_box: { w: number | null; l: number | null; b: number | null; h: number | null } | null;
   /** Product ids the seller picked for "You may also like". */
   related: number[];
   /** S3 key of the product video (shown on the product page and as a play badge on cards). */
@@ -233,7 +234,7 @@ export function hydrateProduct(r: Record<string, unknown>): Product {
     stock: r.stock == null ? null : Number(r.stock),
     images: json<string[]>(r.images, []), options: json(r.options, []), variants: json(r.variants, []),
     featured: Boolean(Number(r.featured)), created_at: String(r.created_at),
-    gst_rate: r.gst_rate == null ? null : Number(r.gst_rate), hsn: r.hsn == null ? null : String(r.hsn), low_stock: r.low_stock == null ? null : Number(r.low_stock),
+    gst_rate: r.gst_rate == null ? null : Number(r.gst_rate), hsn: r.hsn == null ? null : String(r.hsn), ship_box: r.ship_box == null ? null : (typeof r.ship_box === "string" ? JSON.parse(r.ship_box) : r.ship_box) as Product["ship_box"], low_stock: r.low_stock == null ? null : Number(r.low_stock),
     related: json<unknown[]>(r.related, []).map(Number).filter((n) => Number.isInteger(n) && n > 0),
     video: r.video ? String(r.video) : null,
   };

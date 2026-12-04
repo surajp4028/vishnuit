@@ -12,7 +12,7 @@ export type O = {
   id: number; order_no: string; name: string; phone: string; email: string | null; address: string | null;
   items: { id: number; name: string; variant: string | null; price: number; qty: number }[];
   subtotal: number; pay_method: string; utr: string | null; pay_status: string; status: string; note: string | null; created_at: string; invoice?: string; buyer_gstin?: string | null; buyer_company?: string | null;
-  status_log?: StatusLog; tracking?: Tracking | null; shipping?: number; discount?: number; coupon_code?: string | null; ship?: Ship | null;
+  status_log?: StatusLog; tracking?: Tracking | null; shipping?: number; discount?: number; coupon_code?: string | null; ship?: Ship | null; box?: { weight: number; l: number; b: number; h: number };
 };
 const FILTERS = ["all", "new", "confirmed", "processing", "packed", "shipped", "out_for_delivery", "delivered", "cancelled", "returned", "pay:pending"];
 const PAY_METHOD: Record<string, string> = { cod: "Cash on delivery", upi: "UPI", razorpay: "Online (Razorpay)" };

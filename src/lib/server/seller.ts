@@ -24,6 +24,7 @@ export type OrderRow = {
   items: { id: number; name: string; variant: string | null; price: number; qty: number }[];
   subtotal: number; pay_method: string; utr: string | null; pay_status: string; status: string; note: string | null; created_at: string; invoice: string;
   status_log: { s: string; at: string }[]; shipping: number; tracking: { courier: string; number: string; url: string } | null;
+  ship: { sr?: number } | null;
 };
 export async function storeOrders(storeId: number, limit = 500) {
   const { orderInvoicePath } = await import("./invoice");

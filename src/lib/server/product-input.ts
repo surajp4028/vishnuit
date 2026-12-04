@@ -56,6 +56,12 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
   const gstIn = b.gst_rate === "" || b.gst_rate == null ? null : Number(b.gst_rate);
   if (gstIn != null && ![0, 3, 5, 12, 18, 28].includes(gstIn)) return { error: "Choose a GST rate: 0, 3, 5, 12, 18 or 28%." } as const;
   const hsn = str(b.hsn, 12).replace(/\D/g, "") || null;
+  // Shipping weight & box (all optional; empty = the store's Shiprocket default).
+  const dim = (v: unknown, max: number) => { if (v === "" || v == null) return null; const n = Math.round(Number(v) * 1000) / 1000; return Number.isFinite(n) && n > 0 && n <= max ? n : undefined; };
+  const box = { w: dim(b.weight, 100), l: dim(b.length, 300), b: dim(b.width, 300), h: dim(b.height, 300) };
+  if (box.w === undefined) return { error: "Weight should be a number in kg (e.g. 0.3), up to 100." } as const;
+  if (box.l === undefined || box.b === undefined || box.h === undefined) return { error: "Length, width and height should be in cm, up to 300." } as const;
+  const ship_box = Object.values(box).some((v) => v != null) ? box : null;
   return {
     data: {
       name, price, compare_price: compare && compare > price ? compare : null,
@@ -65,7 +71,7 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
       images, options, variants,
       status: b.status === "draft" ? "draft" : "active",
       featured: b.featured ? 1 : 0,
-      gst_rate: gstIn, hsn,
+      gst_rate: gstIn, hsn, ship_box,
       video: isCatalogKey(b.video, storeCode, "video") ? (b.video as string) : null,
       related: [...new Set((Array.isArray(b.related) ? b.related : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 12),
       low_stock: b.low_stock === "" || b.low_stock == null ? null : Math.min(9999, Math.max(0, Math.floor(Number(b.low_stock) || 0))),
