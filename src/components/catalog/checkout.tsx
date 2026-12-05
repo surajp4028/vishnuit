@@ -7,6 +7,7 @@ import { rupee, useCart } from "./cart";
 import { loadRazorpay } from "@/components/site/plan-checkout";
 import { GST_STATES } from "@/lib/gst-states";
 import { PhoneVerify } from "@/components/account/phone-verify";
+import { UpiQr } from "./upi-qr";
 
 const field = "w-full rounded-xl border border-border bg-background px-3.5 py-3 text-[15px] outline-none transition placeholder:text-muted/70 focus:border-foreground/60 focus:ring-4 focus:ring-foreground/5";
 const box = "rounded-2xl border border-border bg-card p-4 sm:p-5";
@@ -228,8 +229,11 @@ export function Checkout({ handle, base, storeName, pay, rules }: { handle: stri
             {method === "upi" && (
               <div className="mt-3 space-y-3 rounded-xl bg-foreground/[.03] p-3.5 text-sm">
                 <p>Pay <b>{rupee(grand)}</b> to {pay.vpa ? <b className="break-all">{pay.vpa}</b> : "the QR below"}, then enter the UTR / transaction ID.</p>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {pay.qr && <img src={pay.qr} alt="UPI QR" className="mx-auto w-40 rounded-xl bg-white p-2" />}
+                {/* Prefer a live QR from the UPI ID (includes amount). Fall back to a seller-uploaded image when there is no VPA. */}
+                {upiLink ? <UpiQr payload={upiLink} /> : pay.qr ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={pay.qr} alt="UPI QR" className="mx-auto w-40 rounded-xl bg-white p-2" />
+                ) : null}
                 {upiLink && <a href={upiLink} className="block rounded-full bg-foreground py-2.5 text-center text-sm font-bold text-background sm:hidden">Open UPI app</a>}
                 <input name="utr" required placeholder="UTR / UPI transaction ID" inputMode="numeric" className={field} />
               </div>
