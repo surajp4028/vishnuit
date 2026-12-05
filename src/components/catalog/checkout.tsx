@@ -229,10 +229,12 @@ export function Checkout({ handle, base, storeName, pay, rules }: { handle: stri
             {method === "upi" && (
               <div className="mt-3 space-y-3 rounded-xl bg-foreground/[.03] p-3.5 text-sm">
                 <p>Pay <b>{rupee(grand)}</b> to {pay.vpa ? <b className="break-all">{pay.vpa}</b> : "the QR below"}, then enter the UTR / transaction ID.</p>
-                {/* Prefer a live QR from the UPI ID (includes amount). Fall back to a seller-uploaded image when there is no VPA. */}
-                {upiLink ? <UpiQr payload={upiLink} /> : pay.qr ? (
+                {/* Prefer the seller's uploaded QR (dashboard → Payments). Generate from upi:// only when none was uploaded. */}
+                {pay.qr ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={pay.qr} alt="UPI QR" className="mx-auto w-40 rounded-xl bg-white p-2" />
+                ) : upiLink ? (
+                  <UpiQr payload={upiLink} />
                 ) : null}
                 {upiLink && <a href={upiLink} className="block rounded-full bg-foreground py-2.5 text-center text-sm font-bold text-background sm:hidden">Open UPI app</a>}
                 <input name="utr" required placeholder="UTR / UPI transaction ID" inputMode="numeric" className={field} />
