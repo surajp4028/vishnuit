@@ -1,7 +1,10 @@
-/** Public base URL. On Vercel we use the project's production domain (vercel.app until the custom
- *  domain is attached, then vishnuit.co.in) so OG images and canonicals never point at the old WordPress site. */
+/** Public base URL for the Vishnu IT site (canonicals, OG, emails). Prefer NEXT_PUBLIC_SITE_URL —
+ *  never VERCEL_PROJECT_PRODUCTION_URL first, because that system env can be a seller custom domain
+ *  aliased to the same Vercel project (e.g. thewealthco.in). */
 export function siteUrl() {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "");
+  if (configured) return configured;
   const v = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  if (v) return `https://${v}`;
-  return (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
+  if (v) return `https://${v.replace(/^https?:\/\//, "")}`;
+  return "http://localhost:3000";
 }

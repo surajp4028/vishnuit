@@ -8,7 +8,10 @@ import { NextResponse, type NextRequest } from "next/server";
  */
 
 const hostOf = (u: string | undefined) => (u ? u.replace(/^https?:\/\//, "").split("/")[0].split(":")[0].replace(/^www\./, "").toLowerCase() : "");
-const OUR_HOSTS = new Set(["localhost", "127.0.0.1", "vishnuit.co.in", hostOf(process.env.NEXT_PUBLIC_SITE_URL), hostOf(process.env.VERCEL_PROJECT_PRODUCTION_URL)].filter(Boolean));
+// Only the Vishnu IT site + local/preview hosts. Never use VERCEL_PROJECT_PRODUCTION_URL here:
+// Vercel can set that to a seller custom domain (e.g. thewealthco.in) when it's aliased to the
+// project, which would skip the catalog rewrite and serve the agency homepage on that store's domain.
+const OUR_HOSTS = new Set(["localhost", "127.0.0.1", "vishnuit.co.in", hostOf(process.env.NEXT_PUBLIC_SITE_URL)].filter(Boolean));
 const isOurHost = (h: string) => OUR_HOSTS.has(h) || h.endsWith(".vercel.app") || h.endsWith(".localhost");
 
 // Small in-memory cache of host → store handle, so most requests skip the lookup.
