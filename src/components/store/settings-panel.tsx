@@ -16,7 +16,7 @@ export type S = {
   pageDefaults?: Record<PageKey, string>;
   storefront?: { shipping: Ship };
 };
-type Ship = { cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem?: boolean };
+type Ship = { cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem?: boolean; returns?: { on: boolean; days: number } };
 type Testi = { id: string; name: string; place: string; text: string; rating: number; on: boolean };
 const TITLES: Record<PageKey, string> = { privacy: "Privacy Policy", terms: "Terms & Conditions", refund: "Refund & Exchange Policy", shipping: "Shipping Policy" };
 
@@ -27,8 +27,11 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const c = (k: keyof S["contact"], v: string) => setS({ ...s, contact: { ...s.contact, [k]: v } });
   const tm = s.testimonials ?? { on: false, items: [] };
-  const [ship, setShip] = useState<Ship>(store.storefront?.shipping ?? { cod: 0, upi: 0, razorpay: 0, freeAbove: 0, minOrder: 0 });
-  const money = (k: Exclude<keyof Ship, "perItem">) => <label className="flex items-center rounded-2xl border border-border bg-background px-4 focus-within:border-foreground/40"><span className="text-muted">₹</span><input inputMode="numeric" value={ship[k] || ""} onChange={(e) => setShip({ ...ship, [k]: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} placeholder="0" className="w-full bg-transparent px-2 py-3 text-[15px] outline-none" /></label>;
+  const [ship, setShip] = useState<Ship>(() => {
+    const d = store.storefront?.shipping ?? { cod: 0, upi: 0, razorpay: 0, freeAbove: 0, minOrder: 0 };
+    return { ...d, returns: { on: Boolean(d.returns?.on), days: Math.min(60, Math.max(1, Number(d.returns?.days) || 7)) } };
+  });
+  const money = (k: "cod" | "upi" | "razorpay" | "freeAbove" | "minOrder") => <label className="flex items-center rounded-2xl border border-border bg-background px-4 focus-within:border-foreground/40"><span className="text-muted">₹</span><input inputMode="numeric" value={ship[k] || ""} onChange={(e) => setShip({ ...ship, [k]: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} placeholder="0" className="w-full bg-transparent px-2 py-3 text-[15px] outline-none" /></label>;
   const setTm = (x: Partial<S["testimonials"]>) => setS({ ...s, testimonials: { ...tm, ...x } });
   const setItem = (id: string, x: Partial<Testi>) => setTm({ items: tm.items.map((t) => (t.id === id ? { ...t, ...x } : t)) });
 
@@ -174,7 +177,7 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
                 <button key={l} type="button" onClick={() => setShip({ ...ship, perItem: v })} className={cn("rounded-full py-2", (ship.perItem !== false) === v ? "bg-foreground text-background" : "text-muted")}>{l}</button>
               ))}
             </div>
-            {([["cod", "Cash on delivery", "Most couriers charge extra for COD"], ["upi", "UPI transfer", "Shopper pays to your UPI / QR"], ["razorpay", "Online (Razorpay)", "Cards, UPI, net banking"]] as [Exclude<keyof Ship, "perItem">, string, string][]).map(([k, l, d]) => (
+            {([["cod", "Cash on delivery", "Most couriers charge extra for COD"], ["upi", "UPI transfer", "Shopper pays to your UPI / QR"], ["razorpay", "Online (Razorpay)", "Cards, UPI, net banking"]] as [Exclude<keyof Ship, "perItem" | "returns">, string, string][]).map(([k, l, d]) => (
               <div key={k} className="grid grid-cols-[1fr_8.5rem] items-center gap-3 sm:grid-cols-[1fr_11rem]">
                 <span><span className="block text-[15px] font-semibold">{l}</span><span className="block text-xs text-muted">{d}</span></span>
                 {money(k)}
@@ -188,6 +191,44 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
           <p className="rounded-2xl bg-foreground/[.03] px-4 py-3 text-sm text-muted">
             Shoppers will see: {(["cod", "upi", "razorpay"] as const).map((k) => `${k === "cod" ? "COD" : k === "upi" ? "UPI" : "Online"} ${ship[k] ? `₹${ship[k]}${ship.perItem !== false ? " per item" : ""}` : "free"}`).join(" · ")}{ship.freeAbove ? ` — FREE delivery above ₹${ship.freeAbove.toLocaleString("en-IN")}` : ""}{ship.minOrder ? ` · minimum order ₹${ship.minOrder.toLocaleString("en-IN")}` : ""}. Update your announcement bar in Storefront to match.
           </p>
+
+          <div className={cn(card, "space-y-4 p-5")}>
+            <div>
+              <p className="font-display text-lg font-bold">Customer returns</p>
+              <p className="text-sm text-muted">Let shoppers request a return from My orders after delivery — with a reason and a short note.</p>
+            </div>
+            <Toggle
+              on={Boolean(ship.returns?.on)}
+              onChange={(v) => setShip({ ...ship, returns: { on: v, days: ship.returns?.days || 7 } })}
+              label="Allow return requests"
+              sub={ship.returns?.on ? `Open for ${ship.returns?.days || 7} day${(ship.returns?.days || 7) === 1 ? "" : "s"} after delivery` : "Off — customers won't see a return button"}
+            />
+            {ship.returns?.on && (
+              <Field label="Return window (days)" hint="Counted from the day you mark the order delivered.">
+                <div className="flex items-center gap-2">
+                  {[3, 7, 10, 14, 30].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setShip({ ...ship, returns: { on: true, days: d } })}
+                      className={cn("min-w-12 rounded-xl border px-3 py-2.5 text-sm font-semibold", (ship.returns?.days || 7) === d ? "border-foreground bg-foreground text-background" : "border-border")}
+                    >
+                      {d}
+                    </button>
+                  ))}
+                  <label className="ml-1 flex items-center rounded-xl border border-border bg-background px-3 focus-within:border-foreground/40">
+                    <input
+                      inputMode="numeric"
+                      value={ship.returns?.days || 7}
+                      onChange={(e) => setShip({ ...ship, returns: { on: true, days: Math.min(60, Math.max(1, Number(e.target.value.replace(/\D/g, "")) || 7)) } })}
+                      className="w-14 bg-transparent py-2.5 text-center text-[15px] outline-none"
+                    />
+                    <span className="text-xs text-muted">days</span>
+                  </label>
+                </div>
+              </Field>
+            )}
+          </div>
         </div>
       )}
 

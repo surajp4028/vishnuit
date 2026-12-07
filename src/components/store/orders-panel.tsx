@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { BadgeCheck, ChevronLeft, Copy, Download, Loader2, Send, FileText, Inbox, Phone, Truck, Undo2, X } from "lucide-react";
 import { ORDER_COLOR, ORDER_FLOW, ORDER_LABEL, PAY_COLOR, PAY_LABEL, PAY_STATUSES, type StatusLog, type Tracking } from "@/lib/order-status";
+import { reasonLabel } from "@/lib/returns";
 import { FaWhatsapp } from "react-icons/fa6";
 import { cn } from "@/lib/utils";
 import { api, card, inr } from "./ui";
@@ -14,7 +15,7 @@ export type O = {
   subtotal: number; pay_method: string; utr: string | null; pay_status: string; status: string; note: string | null; created_at: string; invoice?: string; buyer_gstin?: string | null; buyer_company?: string | null;
   status_log?: StatusLog; tracking?: Tracking | null; shipping?: number; discount?: number; coupon_code?: string | null; ship?: Ship | null; box?: { weight: number; l: number; b: number; h: number };
 };
-const FILTERS = ["all", "new", "confirmed", "processing", "packed", "shipped", "out_for_delivery", "delivered", "cancelled", "returned", "pay:pending"];
+const FILTERS = ["all", "new", "confirmed", "processing", "packed", "shipped", "out_for_delivery", "delivered", "return_requested", "cancelled", "returned", "pay:pending"];
 const PAY_METHOD: Record<string, string> = { cod: "Cash on delivery", upi: "UPI", razorpay: "Online (Razorpay)" };
 const when = (v: string) => new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -135,6 +136,24 @@ export function OrdersPanel({ orders, setOrders, openId, shiprocket }: { orders:
                 </div>
                 {open.status === "cancelled" || open.status === "returned" ? (
                   <button onClick={() => patch(open, { status: "confirmed" })} className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-semibold"><Undo2 className="size-4" /> Re-open order</button>
+                ) : open.status === "return_requested" ? (
+                  (() => {
+                    const req = [...(open.status_log ?? [])].reverse().find((l) => l.s === "return_requested");
+                    return (
+                      <div className="mt-3 space-y-3">
+                        <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[.06] px-4 py-3.5">
+                          <p className="text-sm font-bold text-amber-900">Customer requested a return</p>
+                          {req?.reason && <p className="mt-1 text-sm text-amber-950">{reasonLabel(req.reason)}</p>}
+                          {req?.message && <p className="mt-1 text-sm text-amber-900/80 whitespace-pre-wrap">{req.message}</p>}
+                          {req?.at && <p className="mt-2 text-[11px] text-amber-900/55">{when(req.at)}</p>}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button onClick={() => confirm("Accept this return? Stock will be added back.") && patch(open, { status: "returned" })} className="rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background">Accept return</button>
+                          <button onClick={() => confirm("Decline this return? Order goes back to Delivered.") && patch(open, { status: "delivered" })} className="rounded-full border border-border px-4 py-2 text-sm font-semibold">Decline</button>
+                        </div>
+                      </div>
+                    );
+                  })()
                 ) : (
                   <ol className="mt-4 space-y-1">
                     {ORDER_FLOW.map((s, k) => {
@@ -153,7 +172,7 @@ export function OrdersPanel({ orders, setOrders, openId, shiprocket }: { orders:
                     })}
                   </ol>
                 )}
-                {open.status !== "cancelled" && open.status !== "returned" && (
+                {open.status !== "cancelled" && open.status !== "returned" && open.status !== "return_requested" && (
                   <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">
                     {open.status !== "delivered" && <button onClick={() => confirm("Cancel this order? Stock will be added back.") && patch(open, { status: "cancelled" })} className="rounded-full border border-red-500/30 px-4 py-2 text-sm font-semibold text-red-500">Cancel order</button>}
                     {open.status === "delivered" && <button onClick={() => confirm("Mark as returned? Stock will be added back.") && patch(open, { status: "returned" })} className="rounded-full border border-border px-4 py-2 text-sm font-semibold">Mark returned</button>}

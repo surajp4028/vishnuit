@@ -8,6 +8,8 @@ import { getUser } from "@/lib/server/users";
 import { orderInvoicePath } from "@/lib/server/invoice";
 import { ORDER_COLOR, ORDER_FLOW, ORDER_LABEL, PAY_COLOR, PAY_LABEL } from "@/lib/order-status";
 import { StoreLogout } from "@/components/catalog/store-logout";
+import { ReturnRequest } from "@/components/catalog/return-request";
+import { canRequestReturn, reasonLabel } from "@/lib/returns";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "My orders", robots: { index: false } };
@@ -26,13 +28,22 @@ export default async function StoreAccount({ params }: { params: Promise<{ handl
   const u = await getUser();
   if (!u) redirect(`${base}/login?next=${encodeURIComponent(`${base}/account`)}`);
   const rows = await query<Record<string, unknown>>("SELECT order_no, items, subtotal, status, status_log, tracking, ship, pay_method, pay_status, created_at FROM store_orders WHERE store_id=? AND customer_id=? ORDER BY id DESC LIMIT 100", [s.id, u.id]);
-  const orders = rows.map((o) => ({
-    no: String(o.order_no), subtotal: Number(o.subtotal), status: String(o.status), pay: String(o.pay_status), method: String(o.pay_method), at: String(o.created_at),
-    items: parse<{ name: string; variant: string | null; qty: number; price: number }[]>(o.items, []),
-    log: parse<{ s: string; at: string }[]>(o.status_log, []), tracking: parse<{ courier: string; number: string; url: string } | null>(o.tracking, null),
-    // Latest courier scan from Shiprocket (status name + expected date) — only what's useful to the shopper.
-    courier: (() => { const sh = parse<{ status?: string; etd?: string; rto?: boolean; awb?: string } | null>(o.ship, null); return sh?.awb && sh.status && sh.status !== "CANCELED" ? { status: sh.status, etd: sh.etd ?? "", rto: Boolean(sh.rto) } : null; })(),
-  }));
+  const returnPolicy = s.storefront.shipping.returns ?? { on: false, days: 7 };
+  const orders = rows.map((o) => {
+    const log = parse<{ s: string; at: string; reason?: string; message?: string }[]>(o.status_log, []);
+    const status = String(o.status);
+    const retReq = [...log].reverse().find((l) => l.s === "return_requested");
+    const gate = canRequestReturn({ status, policy: returnPolicy, log, createdAt: String(o.created_at) });
+    return {
+      no: String(o.order_no), subtotal: Number(o.subtotal), status, pay: String(o.pay_status), method: String(o.pay_method), at: String(o.created_at),
+      items: parse<{ name: string; variant: string | null; qty: number; price: number }[]>(o.items, []),
+      log, tracking: parse<{ courier: string; number: string; url: string } | null>(o.tracking, null),
+      // Latest courier scan from Shiprocket (status name + expected date) — only what's useful to the shopper.
+      courier: (() => { const sh = parse<{ status?: string; etd?: string; rto?: boolean; awb?: string } | null>(o.ship, null); return sh?.awb && sh.status && sh.status !== "CANCELED" ? { status: sh.status, etd: sh.etd ?? "", rto: Boolean(sh.rto) } : null; })(),
+      returnGate: gate,
+      returnReq: retReq ? { reason: retReq.reason || "", message: retReq.message || "", at: retReq.at } : null,
+    };
+  });
   const nice = (v: string) => v.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
   const etdDay = (v: string) => { const d = new Date(v.replace(" ", "T")); return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" }); };
   const first = (u.name || "there").split(" ")[0];
@@ -104,6 +115,16 @@ export default async function StoreAccount({ params }: { params: Promise<{ handl
                   </div>
                   <a href={orderInvoicePath(o.no)} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 rounded-pill border border-border px-3.5 py-2 text-xs font-bold"><FileText className="size-3.5" /> Invoice</a>
                 </div>
+                {o.status === "return_requested" && o.returnReq && (
+                  <div className="mt-4 rounded-2xl border border-amber-500/25 bg-amber-500/[.06] px-4 py-3.5">
+                    <p className="text-sm font-semibold text-amber-900">Return requested</p>
+                    <p className="mt-1 text-xs text-amber-900/80">{reasonLabel(o.returnReq.reason)}{o.returnReq.message ? ` · ${o.returnReq.message}` : ""}</p>
+                    <p className="mt-1 text-[11px] text-amber-900/60">Waiting for the store to review.</p>
+                  </div>
+                )}
+                {o.returnGate.ok && (
+                  <ReturnRequest handle={raw} orderNo={o.no} daysLeft={o.returnGate.left} policyDays={returnPolicy.days} />
+                )}
               </div>
             );
           })}

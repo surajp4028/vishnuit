@@ -98,7 +98,15 @@ export async function PATCH(req: Request) {
       highlights: hl.length ? hl : store.storefront.highlights,
       map: { on: map.on !== false, query: str(map.query, 300), zoom: Math.min(20, Math.max(3, Math.round(Number(map.zoom) || 15))) },
       look: f.look === "minimal" || f.look === "soft" ? f.look : "sharp",
-      shipping: (() => { const x = (f.shipping ?? {}) as Record<string, unknown>; const n = (v: unknown) => Math.min(1_000_000, Math.max(0, Math.round((Number(v) || 0) * 100) / 100)); return { cod: n(x.cod), upi: n(x.upi), razorpay: n(x.razorpay), freeAbove: n(x.freeAbove), minOrder: n(x.minOrder), perItem: x.perItem !== false }; })(),
+      shipping: (() => {
+        const x = (f.shipping ?? {}) as Record<string, unknown>;
+        const n = (v: unknown) => Math.min(1_000_000, Math.max(0, Math.round((Number(v) || 0) * 100) / 100));
+        const ret = (x.returns ?? {}) as Record<string, unknown>;
+        return {
+          cod: n(x.cod), upi: n(x.upi), razorpay: n(x.razorpay), freeAbove: n(x.freeAbove), minOrder: n(x.minOrder), perItem: x.perItem !== false,
+          returns: { on: Boolean(ret.on), days: Math.min(60, Math.max(1, Math.round(Number(ret.days) || 7))) },
+        };
+      })(),
       closed: (() => { const x = (f.closed ?? {}) as Record<string, unknown>; return { on: Boolean(x.on), message: str(x.message, 200) }; })(),
       favicon: f.favicon && ownKey(f.favicon) ? String(f.favicon) : null,
       wa: (() => { const w = (f.wa ?? {}) as { on?: unknown; number?: unknown }; const d = String(w.number ?? "").replace(/\D/g, ""); const n = d.length === 10 ? `91${d}` : d.length === 12 && d.startsWith("91") ? d : ""; return { on: w.on !== false, number: n }; })(),
@@ -111,7 +119,14 @@ export async function PATCH(req: Request) {
   if (b.shipping && !b.storefront) {
     const x = b.shipping as Record<string, unknown>;
     const n = (v: unknown) => Math.min(1_000_000, Math.max(0, Math.round((Number(v) || 0) * 100) / 100));
-    storefront = { ...storefront, shipping: { cod: n(x.cod), upi: n(x.upi), razorpay: n(x.razorpay), freeAbove: n(x.freeAbove), minOrder: n(x.minOrder), perItem: x.perItem !== false } };
+    const ret = (x.returns ?? {}) as Record<string, unknown>;
+    storefront = {
+      ...storefront,
+      shipping: {
+        cod: n(x.cod), upi: n(x.upi), razorpay: n(x.razorpay), freeAbove: n(x.freeAbove), minOrder: n(x.minOrder), perItem: x.perItem !== false,
+        returns: { on: Boolean(ret.on), days: Math.min(60, Math.max(1, Math.round(Number(ret.days) || 7))) },
+      },
+    };
   }
 
   await exec("UPDATE stores SET name=?, tagline=?, about=?, logo_key=?, banner_key=?, contact=?, pages=?, payments=?, tax=?, testimonials=?, storefront=? WHERE id=?", [

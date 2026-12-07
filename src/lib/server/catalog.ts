@@ -65,8 +65,8 @@ export type StoreFront = {
   /** home = show the "Our story" block on the home page (default on). */
   about: { images: string[]; heading: string; home: boolean };
   look: "sharp" | "minimal" | "soft";
-  /** perItem: charge × quantity (default) instead of once per order. */
-  shipping: { cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem: boolean };
+  /** perItem: charge × quantity (default) instead of once per order. returns = customer return window after delivery. */
+  shipping: { cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem: boolean; returns: { on: boolean; days: number } };
   closed: { on: boolean; message: string };
   pixels: { meta: string; ga: string };
   favicon: string | null;
@@ -85,7 +85,7 @@ export const emptyFront = (): StoreFront => ({
   map: { on: true, query: "", zoom: 15 },
   about: { images: [], heading: "", home: true },
   look: "sharp",
-  shipping: { cod: 79, upi: 49, razorpay: 49, freeAbove: 1500, minOrder: 0, perItem: true },
+  shipping: { cod: 79, upi: 49, razorpay: 49, freeAbove: 1500, minOrder: 0, perItem: true, returns: { on: false, days: 7 } },
   closed: { on: false, message: "" },
   pixels: { meta: "", ga: "" },
   favicon: null,
@@ -138,11 +138,15 @@ function hydrateFront(f: Partial<StoreFront>): StoreFront {
     look: f.look === "minimal" || f.look === "soft" ? f.look : "sharp",
     shipping: (() => {
       // Older stores saved one `flat` charge for every method.
-      const x = (f.shipping ?? {}) as Partial<StoreFront["shipping"]> & { flat?: number };
+      const x = (f.shipping ?? {}) as Partial<StoreFront["shipping"]> & { flat?: number; returns?: { on?: unknown; days?: unknown } };
       if (!f.shipping) return d.shipping;
       const flat = Number(x.flat) || 0;
       const m = (v: unknown) => (v == null ? flat : Number(v) || 0);
-      return { cod: m(x.cod), upi: m(x.upi), razorpay: m(x.razorpay), freeAbove: Number(x.freeAbove) || 0, minOrder: Number(x.minOrder) || 0, perItem: x.perItem !== false };
+      const days = Math.min(60, Math.max(1, Math.round(Number(x.returns?.days) || 7)));
+      return {
+        cod: m(x.cod), upi: m(x.upi), razorpay: m(x.razorpay), freeAbove: Number(x.freeAbove) || 0, minOrder: Number(x.minOrder) || 0, perItem: x.perItem !== false,
+        returns: { on: Boolean(x.returns?.on), days },
+      };
     })(),
     closed: { on: Boolean(f.closed?.on), message: f.closed?.message ?? "" },
     pixels: { meta: f.pixels?.meta ?? "", ga: f.pixels?.ga ?? "" },

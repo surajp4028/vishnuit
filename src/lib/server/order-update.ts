@@ -16,13 +16,16 @@ const closed = (s: string) => s === "cancelled" || s === "returned";
  * invoiced order is cancelled, and emails the shopper about the steps that matter to them.
  * Returns false when nothing changed.
  */
-export async function setOrderStatus(store: { id: number; name: string; handle: string }, orderId: number, status: string, opts: { mail?: boolean } = {}) {
+export async function setOrderStatus(store: { id: number; name: string; handle: string }, orderId: number, status: string, opts: { mail?: boolean; reason?: string; message?: string } = {}) {
   if (!(ORDER_STATUSES as readonly string[]).includes(status)) return false;
   const o = await queryOne<{ id: number; status: string; items: unknown; status_log: unknown }>("SELECT id, status, items, status_log FROM store_orders WHERE id=? AND store_id=?", [orderId, store.id]);
   if (!o || o.status === status) return false;
   // Only one writer wins if the seller and a courier update land together.
   const log = parse<StatusLog>(o.status_log, []);
-  log.push({ s: status, at: new Date().toISOString() });
+  const entry: StatusLog[number] = { s: status, at: new Date().toISOString() };
+  if (opts.reason) entry.reason = opts.reason.slice(0, 40);
+  if (opts.message) entry.message = opts.message.slice(0, 500);
+  log.push(entry);
   const r = await exec("UPDATE store_orders SET status=?, status_log=? WHERE id=? AND status=?", [status, JSON.stringify(log.slice(-30)), orderId, o.status]);
   if (!r.affectedRows) return false;
   if (closed(status) !== closed(o.status)) await restock(parse(o.items, []), store.id, closed(status) ? 1 : -1);
@@ -31,7 +34,7 @@ export async function setOrderStatus(store: { id: number; name: string; handle: 
     const cn = await queryOne<{ invoice_no: string | null; credit_note_no: string | null }>("SELECT invoice_no, credit_note_no FROM store_orders WHERE id=?", [orderId]);
     if (cn?.invoice_no && !cn.credit_note_no) await exec("UPDATE store_orders SET credit_note_no=?, credit_note_at=NOW() WHERE id=? AND credit_note_no IS NULL", [await nextInvoiceNo(`cn:store:${store.id}`, "CN"), orderId]);
   }
-  if (opts.mail !== false && ["confirmed", "shipped", "out_for_delivery", "delivered", "cancelled"].includes(status)) {
+  if (opts.mail !== false && ["confirmed", "shipped", "out_for_delivery", "delivered", "cancelled", "return_requested", "returned"].includes(status)) {
     after(() => mailStatus(store, orderId, status).catch(() => {}));
   }
   return true;
@@ -43,7 +46,11 @@ async function mailStatus(store: { name: string; handle: string }, id: number, s
   const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const t = parse<{ courier?: string; number?: string; url?: string } | null>(row.tracking, null);
   const link = `${siteUrl()}/catalog/@${store.handle}/account`;
-  const line = st === "cancelled" ? "Your order has been cancelled. If you paid online, the store will process your refund." : st === "delivered" ? "Your order has been delivered. We hope you love it!" : `Your order is now <b>${ORDER_LABEL[st]}</b>.`;
+  const line = st === "cancelled" ? "Your order has been cancelled. If you paid online, the store will process your refund."
+    : st === "delivered" ? "Your order has been delivered. We hope you love it!"
+    : st === "return_requested" ? "We received your return request. The store will review it shortly."
+    : st === "returned" ? "Your return has been accepted. If you paid online, the store will process your refund."
+    : `Your order is now <b>${ORDER_LABEL[st]}</b>.`;
   await sendMail({
     to: row.email,
     subject: `${ORDER_LABEL[st]}: order ${row.order_no} — ${store.name}`,
