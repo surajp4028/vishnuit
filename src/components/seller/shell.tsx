@@ -85,7 +85,7 @@ export function SellerShell({ store, user, newOrders, pendingReviews = 0, childr
             return (
             <Link key={n.href} href={n.href} className={cn("flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition", active(n.href) ? "bg-accent text-white shadow-md shadow-accent/25" : "text-muted hover:bg-foreground/5 hover:text-foreground")}>
               <n.icon className="size-4" /><span className="flex-1">{n.label}</span>
-              {n.badge && count > 0 && <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold", active(n.href) ? "bg-white text-accent" : "bg-red-500 text-white")}>{count}</span>}
+              {n.badge && count > 0 && <span data-nav-badge={n.badge} className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold", active(n.href) ? "bg-white text-accent" : "bg-red-500 text-white")}>{count}</span>}
             </Link>
             );
           })}
