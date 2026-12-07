@@ -257,7 +257,7 @@ export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished
           <button disabled={soldOut} onClick={buyNow} className="h-12 shrink-0 rounded-2xl bg-foreground px-5 text-xs font-extrabold text-background uppercase disabled:opacity-40">Buy now</button>
         </div>
       </div>
-      {sizeGuideUrl && <SizeGuideModal src={sizeGuideUrl} open={guideOpen} onClose={() => setGuideOpen(false)} />}
+      {sizeGuideUrl && <SizeGuideModal src={sizeGuideUrl} open={guideOpen} onClose={() => setGuideOpen(false)} productName={p.name} />}
     </div>
   );
 }
