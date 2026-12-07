@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, CreditCard, TicketPercent, ExternalLink, Globe, FileText, Home, LayoutGrid, LogOut, Tags, MoreHorizontal, Package, Palette, Settings, ShoppingBag, Truck, UserRound, X } from "lucide-react";
+import { BarChart3, CreditCard, TicketPercent, ExternalLink, Globe, FileText, Home, LayoutGrid, LogOut, MessageSquareQuote, Tags, MoreHorizontal, Package, Palette, Settings, ShoppingBag, Truck, UserRound, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -12,8 +12,10 @@ const NAV = [
   { href: "/seller/products", label: "Products", icon: Package },
   { href: "/seller/categories", label: "Categories", icon: LayoutGrid },
   { href: "/seller/attributes", label: "Attributes", icon: Tags },
-  { href: "/seller/orders", label: "Orders", icon: ShoppingBag, badge: true },
+  { href: "/seller/orders", label: "Orders", icon: ShoppingBag, badge: "orders" as const },
+  { href: "/seller/customers", label: "Customers", icon: Users },
   { href: "/seller/coupons", label: "Coupons", icon: TicketPercent },
+  { href: "/seller/reviews", label: "Buyer reviews", icon: MessageSquareQuote, badge: "reviews" as const },
   { href: "/seller/shipping", label: "Shiprocket", icon: Truck },
   { href: "/seller/sales", label: "Sales & reports", icon: BarChart3 },
   { href: "/seller/storefront", label: "Storefront", icon: Palette },
@@ -24,7 +26,13 @@ const NAV = [
 ];
 const BOTTOM = ["/seller", "/seller/products", "/seller/orders", "/seller/sales"];
 
-type Props = { store: { name: string; handle: string; domain?: string | null; uid: string; logo: string | null; planName: string }; user: { name: string; avatar: string | null }; newOrders: number; children: React.ReactNode };
+type Props = {
+  store: { name: string; handle: string; domain?: string | null; uid: string; logo: string | null; planName: string };
+  user: { name: string; avatar: string | null };
+  newOrders: number;
+  pendingReviews?: number;
+  children: React.ReactNode;
+};
 
 /** The seller's Vishnu ID (same as their account UID) — tap to copy, handy when talking to support. */
 function UidChip({ uid, className = "" }: { uid: string; className?: string }) {
@@ -38,12 +46,14 @@ function UidChip({ uid, className = "" }: { uid: string; className?: string }) {
 }
 
 /** Seller panel chrome: sidebar on desktop, top bar + bottom tabs on phones. */
-export function SellerShell({ store, user, newOrders, children }: Props) {
+export function SellerShell({ store, user, newOrders, pendingReviews = 0, children }: Props) {
   const path = usePathname();
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [path]);
   const active = (h: string) => (h === "/seller" ? path === "/seller" : path?.startsWith(h));
   const storeUrl = store.domain ? `https://${store.domain}` : `/catalog/@${store.handle}`;
+  const badgeCount = (kind?: "orders" | "reviews") =>
+    kind === "orders" ? newOrders : kind === "reviews" ? pendingReviews : 0;
   async function logout() {
     await fetch("/api/account/logout", { method: "POST" });
     window.location.href = "/";
@@ -70,12 +80,15 @@ export function SellerShell({ store, user, newOrders, children }: Props) {
           <div className="min-w-0"><p className="truncate font-display font-bold">{store.name}</p><p className="truncate text-xs text-muted">@{store.handle} · {store.planName}</p><UidChip uid={store.uid} className="mt-1" /></div>
         </div>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-3">
-          {NAV.map((n) => (
+          {NAV.map((n) => {
+            const count = badgeCount(n.badge);
+            return (
             <Link key={n.href} href={n.href} className={cn("flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition", active(n.href) ? "bg-accent text-white shadow-md shadow-accent/25" : "text-muted hover:bg-foreground/5 hover:text-foreground")}>
               <n.icon className="size-4" /><span className="flex-1">{n.label}</span>
-              {n.badge && newOrders > 0 && <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold", active(n.href) ? "bg-white text-accent" : "bg-red-500 text-white")}>{newOrders}</span>}
+              {n.badge && count > 0 && <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold", active(n.href) ? "bg-white text-accent" : "bg-red-500 text-white")}>{count}</span>}
             </Link>
-          ))}
+            );
+          })}
         </nav>
         <div className="space-y-0.5 border-t border-border p-3">
           <a href={storeUrl} target="_blank" rel="noopener" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-muted hover:bg-foreground/5 hover:text-foreground"><ExternalLink className="size-4" /> View my store</a>
@@ -105,14 +118,18 @@ export function SellerShell({ store, user, newOrders, children }: Props) {
       {/* phone bottom tabs */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 px-1 pt-1.5 pb-[max(8px,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
         <div className="grid grid-cols-5">
-          {NAV.filter((n) => BOTTOM.includes(n.href)).map((n) => (
+          {NAV.filter((n) => BOTTOM.includes(n.href)).map((n) => {
+            const count = badgeCount(n.badge);
+            return (
             <Link key={n.href} href={n.href} className={cn("relative flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-semibold", active(n.href) ? "text-accent" : "text-muted")}>
               <n.icon className="size-5" />{n.label.split(" ")[0]}
-              {n.badge && newOrders > 0 && <span className="absolute top-0 right-[22%] rounded-full bg-red-500 px-1.5 text-[9px] text-white">{newOrders}</span>}
+              {n.badge && count > 0 && <span className="absolute top-0 right-[22%] rounded-full bg-red-500 px-1.5 text-[9px] text-white">{count}</span>}
             </Link>
-          ))}
-          <button onClick={() => setMore(true)} className={cn("flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-semibold", ["/seller/coupons", "/seller/shipping", "/seller/invoices", "/seller/billing", "/seller/settings"].some((h) => path?.startsWith(h)) ? "text-accent" : "text-muted")}>
+            );
+          })}
+          <button onClick={() => setMore(true)} className={cn("relative flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-semibold", ["/seller/customers", "/seller/coupons", "/seller/reviews", "/seller/shipping", "/seller/invoices", "/seller/billing", "/seller/settings"].some((h) => path?.startsWith(h)) ? "text-accent" : "text-muted")}>
             <MoreHorizontal className="size-5" />More
+            {pendingReviews > 0 && <span className="absolute top-0 right-[22%] rounded-full bg-red-500 px-1.5 text-[9px] text-white">{pendingReviews}</span>}
           </button>
         </div>
       </nav>
@@ -120,9 +137,15 @@ export function SellerShell({ store, user, newOrders, children }: Props) {
         <div className="fixed inset-0 z-50 flex items-end bg-black/40 lg:hidden" onClick={() => setMore(false)}>
           <div className="w-full rounded-t-[1.8rem] bg-card p-4 pb-[max(16px,env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center justify-between px-2"><p className="font-display font-bold">More</p><button onClick={() => setMore(false)} aria-label="Close" className="grid size-9 place-items-center rounded-full hover:bg-foreground/5"><X className="size-4" /></button></div>
-            {NAV.filter((n) => !BOTTOM.includes(n.href)).map((n) => (
-              <Link key={n.href} href={n.href} className={cn("flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold", active(n.href) && "bg-foreground/5")}><n.icon className="size-5 text-muted" />{n.label}</Link>
-            ))}
+            {NAV.filter((n) => !BOTTOM.includes(n.href)).map((n) => {
+              const count = badgeCount(n.badge);
+              return (
+              <Link key={n.href} href={n.href} className={cn("flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold", active(n.href) && "bg-foreground/5")}>
+                <n.icon className="size-5 text-muted" /><span className="flex-1">{n.label}</span>
+                {n.badge && count > 0 && <span className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">{count}</span>}
+              </Link>
+              );
+            })}
             <a href={storeUrl} target="_blank" rel="noopener" className="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold"><ExternalLink className="size-5 text-muted" />View my store</a>
             <Link href="/account" className="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold"><UserRound className="size-5 text-muted" />My account</Link>
             <button onClick={logout} className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold text-red-500"><LogOut className="size-5" />Log out</button>
