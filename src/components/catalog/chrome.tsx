@@ -4,10 +4,12 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Loader2, Menu, Minus, Plus, Search, ShoppingBag, Trash2, UserRound, X } from "lucide-react";
+import { Heart, Loader2, Menu, Minus, Plus, Search, ShoppingBag, Trash2, UserRound, X } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa6";
 import { cn } from "@/lib/utils";
 import { rupee, useCart } from "./cart";
+
+type WishItem = { id: number; slug: string; name: string; price: number; image: string | null };
 
 export type MenuPick = { name: string; slug: string; price: number; compare: number | null; image: string | null };
 type Cat = { name: string; slug: string; children?: { name: string; slug: string }[]; picks?: MenuPick[] };
@@ -141,9 +143,14 @@ function CategoryBar({ base, path, activeCat, categories, allPick }: { base: str
   );
 }
 
-/** Slide-in bag: what's added, quantities, subtotal, then View bag / Checkout. */
-function CartDrawer({ base, onClose }: { base: string; onClose: () => void }) {
+/** Slide-in bag: Cart + Wishlist tabs. */
+function CartDrawer({ base, handle, onClose }: { base: string; handle: string; onClose: () => void }) {
   const { lines, total, count, setQty, remove } = useCart();
+  const [tab, setTab] = useState<"bag" | "wish">("bag");
+  const [wish, setWish] = useState<WishItem[] | null>(null);
+  const [wishErr, setWishErr] = useState<"login" | "error" | null>(null);
+  const [wishBusy, setWishBusy] = useState(false);
+
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -151,59 +158,201 @@ function CartDrawer({ base, onClose }: { base: string; onClose: () => void }) {
     document.body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", k); document.body.style.overflow = o; };
   }, [onClose]);
+
+  const loadWish = async () => {
+    setWishBusy(true); setWishErr(null);
+    try {
+      const r = await fetch(`/api/catalog/${encodeURIComponent(handle)}/wishlist`);
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 401) { setWishErr("login"); setWish([]); return; }
+      if (!r.ok) { setWishErr("error"); setWish([]); return; }
+      setWish((j.products || []).map((p: WishItem) => ({ id: p.id, slug: p.slug, name: p.name, price: p.price, image: p.image ?? null })));
+    } catch {
+      setWishErr("error"); setWish([]);
+    } finally {
+      setWishBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === "wish") void loadWish();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, handle]);
+
+  useEffect(() => {
+    const sync = (e: Event) => {
+      if (tab !== "wish") return;
+      const d = (e as CustomEvent<{ productId?: number; on?: boolean; source?: string }>).detail;
+      // Bag remove is already optimistic — don't refetch (that raced the POST and restored the row).
+      if (d?.source === "bag") return;
+      if (d?.productId != null && d.on === false) {
+        setWish((xs) => (xs || []).filter((x) => x.id !== d.productId));
+        return;
+      }
+      if (d?.on === true) void loadWish();
+    };
+    window.addEventListener("vit-wishlist", sync as EventListener);
+    return () => window.removeEventListener("vit-wishlist", sync as EventListener);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, handle]);
+
+  async function unwish(id: number) {
+    const prev = wish;
+    setWish((xs) => (xs || []).filter((x) => x.id !== id));
+    window.dispatchEvent(new CustomEvent("vit-wishlist", { detail: { productId: id, on: false, source: "bag" } }));
+    try {
+      const r = await fetch(`/api/catalog/${encodeURIComponent(handle)}/wishlist`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ product_id: id }),
+      });
+      const j = await r.json().catch(() => ({}));
+      // Toggle API: restore if the server says it's still wished or the request failed.
+      if (!r.ok || j.on === true) {
+        setWish(prev);
+        window.dispatchEvent(new CustomEvent("vit-wishlist", { detail: { productId: id, on: true, source: "bag" } }));
+      }
+    } catch {
+      setWish(prev);
+      window.dispatchEvent(new CustomEvent("vit-wishlist", { detail: { productId: id, on: true, source: "bag" } }));
+    }
+  }
+
+  const wishCount = wish?.length ?? 0;
+
   return (
     <div className="fixed inset-0 z-[95]" role="dialog" aria-modal="true" aria-label="Your bag">
       <div className="absolute inset-0 animate-[fadeIn_.2s_ease] bg-black/40" onClick={onClose} />
       <aside className="absolute inset-y-0 right-0 flex h-dvh w-full max-w-[420px] animate-[slideInRight_.28s_cubic-bezier(.2,.8,.2,1)] flex-col bg-background shadow-2xl">
-        <div className="flex items-center justify-between border-b border-border px-5 py-4">
-          <p className="font-display text-lg font-extrabold">Your bag {count > 0 && <span className="text-sm font-semibold text-muted">({count} item{count === 1 ? "" : "s"})</span>}</p>
-          <button onClick={onClose} aria-label="Close" className="grid size-9 place-items-center rounded-full hover:bg-foreground/5"><X className="size-5" /></button>
-        </div>
-        {lines.length === 0 ? (
-          <div className="grid flex-1 place-items-center px-6 text-center">
-            <div>
-              <span className="mx-auto grid size-16 place-items-center rounded-full bg-foreground/5"><ShoppingBag className="size-7 text-muted" /></span>
-              <p className="mt-4 font-display text-lg font-bold">Your bag is empty</p>
-              <p className="mt-1 text-sm text-muted">Add something you love.</p>
-              <Link href={`${base}/shop`} onClick={onClose} className="mt-5 inline-block rounded-pill bg-foreground px-6 py-3 text-[13px] font-bold tracking-wide text-background uppercase">Start shopping</Link>
-            </div>
+        <div className="border-b border-border px-5 pt-4 pb-3">
+          <div className="flex items-center justify-between">
+            <p className="font-display text-lg font-extrabold">Your bag</p>
+            <button onClick={onClose} aria-label="Close" className="grid size-9 place-items-center rounded-full hover:bg-foreground/5"><X className="size-5" /></button>
           </div>
-        ) : (
-          <>
-            <div className="flex-1 divide-y divide-border overflow-y-auto overscroll-contain px-5">
-              {lines.map((l, i) => (
-                <div key={`${l.id}-${l.variant}`} className="flex gap-3.5 py-4">
-                  <Link href={`${base}/p/${l.slug}`} onClick={onClose} className="shrink-0">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {l.image ? <img src={l.image} alt="" className="h-24 w-[72px] rounded-xl object-cover" /> : <span className="block h-24 w-[72px] rounded-xl bg-foreground/5" />}
-                  </Link>
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <Link href={`${base}/p/${l.slug}`} onClick={onClose} className="line-clamp-2 text-[13.5px] leading-snug font-semibold">{l.name}</Link>
-                    {l.variant && <p className="mt-0.5 text-xs text-muted">{l.variant}</p>}
-                    <div className="mt-auto flex items-center justify-between pt-2">
-                      <div className="flex items-center rounded-full border border-border">
-                        <button onClick={() => setQty(i, l.qty - 1)} disabled={l.qty <= 1} aria-label="Less" className="grid size-8 place-items-center disabled:opacity-30"><Minus className="size-3.5" /></button>
-                        <span className="w-6 text-center text-[13px] font-bold">{l.qty}</span>
-                        <button onClick={() => setQty(i, l.qty + 1)} aria-label="More" className="grid size-8 place-items-center"><Plus className="size-3.5" /></button>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <span className="text-sm font-bold">{rupee(l.price * l.qty)}</span>
-                        <button onClick={() => remove(i)} aria-label={`Remove ${l.name}`} className="grid size-8 place-items-center rounded-full text-muted hover:bg-foreground/5 hover:text-red-500"><Trash2 className="size-4" /></button>
+          <div className="mt-3 grid grid-cols-2 gap-1 rounded-full border border-border bg-foreground/[.03] p-1">
+            <button
+              type="button"
+              onClick={() => setTab("bag")}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 text-[12.5px] font-bold transition",
+                tab === "bag" ? "bg-foreground text-background shadow-sm" : "text-muted hover:text-foreground",
+              )}
+            >
+              <ShoppingBag className="size-3.5" /> Cart{count > 0 ? ` · ${count}` : ""}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("wish")}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 text-[12.5px] font-bold transition",
+                tab === "wish" ? "bg-foreground text-background shadow-sm" : "text-muted hover:text-foreground",
+              )}
+            >
+              <Heart className={cn("size-3.5", tab === "wish" && "fill-current")} /> Wishlist{wish && wishCount > 0 ? ` · ${wishCount}` : ""}
+            </button>
+          </div>
+        </div>
+
+        {tab === "bag" ? (
+          lines.length === 0 ? (
+            <div className="grid flex-1 place-items-center px-6 text-center">
+              <div>
+                <span className="mx-auto grid size-16 place-items-center rounded-full bg-foreground/5"><ShoppingBag className="size-7 text-muted" /></span>
+                <p className="mt-4 font-display text-lg font-bold">Your bag is empty</p>
+                <p className="mt-1 text-sm text-muted">Add something you love.</p>
+                <Link href={`${base}/shop`} onClick={onClose} className="mt-5 inline-block rounded-pill bg-foreground px-6 py-3 text-[13px] font-bold tracking-wide text-background uppercase">Start shopping</Link>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex-1 divide-y divide-border overflow-y-auto overscroll-contain px-5">
+                {lines.map((l, i) => (
+                  <div key={`${l.id}-${l.variant}`} className="flex gap-3.5 py-4">
+                    <Link href={`${base}/p/${l.slug}`} onClick={onClose} className="shrink-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {l.image ? <img src={l.image} alt="" className="h-24 w-[72px] rounded-xl object-cover" /> : <span className="block h-24 w-[72px] rounded-xl bg-foreground/5" />}
+                    </Link>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <Link href={`${base}/p/${l.slug}`} onClick={onClose} className="line-clamp-2 text-[13.5px] leading-snug font-semibold">{l.name}</Link>
+                      {l.variant && <p className="mt-0.5 text-xs text-muted">{l.variant}</p>}
+                      <div className="mt-auto flex items-center justify-between pt-2">
+                        <div className="flex items-center rounded-full border border-border">
+                          <button onClick={() => setQty(i, l.qty - 1)} disabled={l.qty <= 1} aria-label="Less" className="grid size-8 place-items-center disabled:opacity-30"><Minus className="size-3.5" /></button>
+                          <span className="w-6 text-center text-[13px] font-bold">{l.qty}</span>
+                          <button onClick={() => setQty(i, l.qty + 1)} aria-label="More" className="grid size-8 place-items-center"><Plus className="size-3.5" /></button>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span className="text-sm font-bold">{rupee(l.price * l.qty)}</span>
+                          <button onClick={() => remove(i)} aria-label={`Remove ${l.name}`} className="grid size-8 place-items-center rounded-full text-muted hover:bg-foreground/5 hover:text-red-500"><Trash2 className="size-4" /></button>
+                        </div>
                       </div>
                     </div>
                   </div>
+                ))}
+              </div>
+              <div className="border-t border-border px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                <div className="flex items-baseline justify-between"><span className="text-sm text-muted">Subtotal</span><span className="font-display text-xl font-extrabold">{rupee(total)}</span></div>
+                <p className="mt-0.5 text-xs text-muted">Delivery and taxes are shown at checkout.</p>
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <Link href={`${base}/cart`} onClick={onClose} className="grid h-12 place-items-center rounded-pill border-2 border-foreground text-[13px] font-bold tracking-wide uppercase">View bag</Link>
+                  <Link href={`${base}/cart#address`} onClick={onClose} className="grid h-12 place-items-center rounded-pill bg-foreground text-[13px] font-bold tracking-wide text-background uppercase">Checkout</Link>
                 </div>
-              ))}
-            </div>
-            <div className="border-t border-border px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <div className="flex items-baseline justify-between"><span className="text-sm text-muted">Subtotal</span><span className="font-display text-xl font-extrabold">{rupee(total)}</span></div>
-              <p className="mt-0.5 text-xs text-muted">Delivery and taxes are shown at checkout.</p>
-              <div className="mt-4 grid grid-cols-2 gap-2.5">
-                <Link href={`${base}/cart`} onClick={onClose} className="grid h-12 place-items-center rounded-pill border-2 border-foreground text-[13px] font-bold tracking-wide uppercase">View bag</Link>
-                <Link href={`${base}/cart#address`} onClick={onClose} className="grid h-12 place-items-center rounded-pill bg-foreground text-[13px] font-bold tracking-wide text-background uppercase">Checkout</Link>
+              </div>
+            </>
+          )
+        ) : (
+          wishBusy && !wish ? (
+            <div className="grid flex-1 place-items-center"><Loader2 className="size-6 animate-spin text-muted" /></div>
+          ) : wishErr === "login" ? (
+            <div className="grid flex-1 place-items-center px-6 text-center">
+              <div>
+                <span className="mx-auto grid size-16 place-items-center rounded-full bg-foreground/[.04] text-foreground/35"><Heart className="size-7" /></span>
+                <p className="mt-4 font-display text-lg font-bold">Save what you love</p>
+                <p className="mt-1 text-sm text-muted">Log in to keep a wishlist across devices.</p>
+                <Link href={`${base}/login?next=${encodeURIComponent(`${base}/account`)}`} onClick={onClose} className="mt-5 inline-block rounded-pill bg-foreground px-6 py-3 text-[13px] font-bold tracking-wide text-background uppercase">Log in</Link>
               </div>
             </div>
-          </>
+          ) : !wish?.length ? (
+            <div className="grid flex-1 place-items-center px-6 text-center">
+              <div>
+                <span className="mx-auto grid size-16 place-items-center rounded-full bg-foreground/[.04] text-foreground/35"><Heart className="size-7" /></span>
+                <p className="mt-4 font-display text-lg font-bold">Wishlist is empty</p>
+                <p className="mt-1 text-sm text-muted">Tap the heart on any product to save it here.</p>
+                <Link href={`${base}/shop`} onClick={onClose} className="mt-5 inline-block rounded-pill bg-foreground px-6 py-3 text-[13px] font-bold tracking-wide text-background uppercase">Browse shop</Link>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex-1 divide-y divide-border overflow-y-auto overscroll-contain px-5">
+                {wish.map((p) => (
+                  <div key={p.id} className="flex gap-3.5 py-4">
+                    <Link href={`${base}/p/${p.slug}`} onClick={onClose} className="shrink-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {p.image ? <img src={p.image} alt="" className="h-24 w-[72px] rounded-xl object-cover" /> : <span className="block h-24 w-[72px] rounded-xl bg-foreground/5" />}
+                    </Link>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <Link href={`${base}/p/${p.slug}`} onClick={onClose} className="line-clamp-2 text-[13.5px] leading-snug font-semibold">{p.name}</Link>
+                      <p className="mt-1 text-sm font-bold">{rupee(p.price)}</p>
+                      <div className="mt-auto flex items-center justify-between pt-2">
+                        <Link href={`${base}/p/${p.slug}`} onClick={onClose} className="rounded-full border border-border px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wide">View</Link>
+                        <button
+                          type="button"
+                          onClick={() => unwish(p.id)}
+                          aria-label={`Remove ${p.name} from wishlist`}
+                          className="grid size-9 place-items-center rounded-full bg-foreground/[.06] text-foreground ring-1 ring-foreground/15"
+                        >
+                          <Heart className="size-4 fill-current" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="border-t border-border px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                <Link href={`${base}/account`} onClick={onClose} className="grid h-12 place-items-center rounded-pill bg-foreground text-[13px] font-bold tracking-wide text-background uppercase">Open full wishlist</Link>
+              </div>
+            </>
+          )
         )}
       </aside>
     </div>
@@ -251,7 +400,7 @@ export function StoreHeader({ base, handle, name, logo, categories, allPick }: {
       {search && <div className="border-t border-border/70 px-3 py-2.5 md:hidden"><SearchBox base={base} handle={handle} autoFocus onDone={() => setSearch(false)} /></div>}
       {categories.length > 0 && <CategoryBar base={base} path={path} activeCat={activeCat} categories={categories} allPick={allPick ?? null} />}
 
-      {bagOpen && mounted && createPortal(<CartDrawer base={base} onClose={() => setBag(false)} />, document.body)}
+      {bagOpen && mounted && createPortal(<CartDrawer base={base} handle={handle} onClose={() => setBag(false)} />, document.body)}
       {/* Rendered into <body>: the header's backdrop-blur would otherwise clip a fixed drawer to the header's height. */}
       {mounted && createPortal(
         <AnimatePresence>
