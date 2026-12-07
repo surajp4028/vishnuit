@@ -136,7 +136,7 @@ export type Store = {
   id: number; user_id: number; code: string; handle: string; name: string; tagline: string | null;
   /** Seller's own domain (e.g. pandeyfashion.com) and whether it was last seen pointing at us. */
   domain: string | null; domain_ok: boolean;
-  logo_key: string | null; banner_key: string | null; about: string | null;
+  logo_key: string | null; banner_key: string | null; size_chart_key: string | null; about: string | null;
   contact: StoreContact; pages: StorePages; payments: StorePayments; tax: StoreTax; testimonials: StoreTestimonials; storefront: StoreFront;
   plan: PlanKey; plan_expires_at: string | null; status: string; created_at: string;
 };
@@ -253,6 +253,7 @@ export function hydrateStore(r: Record<string, unknown>): Store {
   return {
     ...(r as unknown as Store),
     domain: r.domain ? String(r.domain) : null, domain_ok: Boolean(Number(r.domain_ok)),
+    size_chart_key: r.size_chart_key ? String(r.size_chart_key) : null,
     contact: json<StoreContact>(r.contact, {}),
     tax: { ...emptyTax(), ...json<Partial<StoreTax>>(r.tax, {}) },
     testimonials: { ...emptyTestimonials(), ...json<Partial<StoreTestimonials>>(r.testimonials, {}) },
@@ -388,6 +389,7 @@ export function storeForOwner(s: Store, plans: Record<PlanKey, PlanDef>) {
   return {
     id: s.id, code: s.code, handle: s.handle, name: s.name, tagline: s.tagline ?? "", about: s.about ?? "",
     logo: imgUrl(s.logo_key), logo_key: s.logo_key, banner: imgUrl(s.banner_key), banner_key: s.banner_key,
+    size_chart: imgUrl(s.size_chart_key), size_chart_key: s.size_chart_key,
     contact: s.contact, pages: s.pages, tax: s.tax, testimonials: s.testimonials,
     storefront: { ...s.storefront, banners: s.storefront.banners.map((b) => ({ ...b, url: imgUrl(b.key) })) },
     pageDefaults: Object.fromEntries(PAGE_KEYS.map((k) => [k, policyTemplate(k, s)])) as Record<(typeof PAGE_KEYS)[number], string>,

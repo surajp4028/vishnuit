@@ -28,6 +28,6 @@ export type Product = {
   /** simple = single SKU; variable = options/variants; affiliate = external buy link. */
   product_type: ProductType;
   affiliate_url: string | null;
-  /** Free-text / markdown size chart shown on the product page. */
+  /** Optional size-chart image key. Overrides the store common chart when set. */
   size_chart: string | null;
 };

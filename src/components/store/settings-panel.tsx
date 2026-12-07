@@ -1,12 +1,12 @@
 "use client";
 import { useState } from "react";
-import { Lock, Loader2, Plus, Star, Trash2 } from "lucide-react";
+import { Lock, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, btnDark, card, Field, ImagePick, input, Toggle } from "./ui";
 
 type PageKey = "privacy" | "terms" | "refund" | "shipping";
 export type S = {
-  id: number; code: string; handle: string; name: string; tagline: string; about: string; logo_key: string | null; banner_key: string | null;
+  id: number; code: string; handle: string; name: string; tagline: string; about: string; logo_key: string | null; banner_key: string | null; size_chart_key?: string | null;
   contact: { phone?: string; whatsapp?: string; email?: string; address?: string; instagram?: string; facebook?: string; youtube?: string; pinterest?: string; x?: string };
   pages: Record<PageKey, { on: boolean; content: string }>;
   payments: { cod: boolean; upi: { on: boolean; vpa: string; qr_key: string | null }; razorpay: { on: boolean; key_id: string; hasSecret: boolean } };
@@ -14,11 +14,18 @@ export type S = {
   tax: { gstin: string; legalName: string; rate: number; inclusive: boolean; hsn: string; invoicePrefix: string };
   testimonials: { on: boolean; items: Testi[] };
   pageDefaults?: Record<PageKey, string>;
-  storefront?: { shipping: Ship };
+  storefront?: { shipping: Ship; guestCheckout?: boolean; reviews?: ReviewCfg };
 };
 type Ship = { cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem?: boolean; returns?: { on: boolean; days: number } };
+type ReviewWho = "anyone" | "customers" | "verified";
+type ReviewCfg = { enabled: boolean; who: ReviewWho; autoApprove: boolean; autoApproveHighOnly: boolean; verifiedBadge: boolean };
 type Testi = { id: string; name: string; place: string; text: string; rating: number; on: boolean };
 const TITLES: Record<PageKey, string> = { privacy: "Privacy Policy", terms: "Terms & Conditions", refund: "Refund & Exchange Policy", shipping: "Shipping Policy" };
+const WHO_OPTS: { id: ReviewWho; label: string; sub: string }[] = [
+  { id: "anyone", label: "Anyone", sub: "Guests enter a name and email — no account needed" },
+  { id: "customers", label: "Logged-in customers", sub: "Must have an account; purchase not required" },
+  { id: "verified", label: "Verified buyers only", sub: "Only customers with a delivered order for that product" },
+];
 
 export function SettingsPanel({ store, setStore, section }: { store: S; setStore: (s: S) => void; section: "profile" | "payments" | "pages" | "tax" | "reviews" | "delivery" }) {
   const [s, setS] = useState(store);
@@ -26,22 +33,30 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const c = (k: keyof S["contact"], v: string) => setS({ ...s, contact: { ...s.contact, [k]: v } });
-  const tm = s.testimonials ?? { on: false, items: [] };
   const [ship, setShip] = useState<Ship>(() => {
     const d = store.storefront?.shipping ?? { cod: 0, upi: 0, razorpay: 0, freeAbove: 0, minOrder: 0 };
     return { ...d, returns: { on: Boolean(d.returns?.on), days: Math.min(60, Math.max(1, Number(d.returns?.days) || 7)) } };
   });
+  const [guestCheckout, setGuestCheckout] = useState(store.storefront?.guestCheckout !== false);
+  const [rev, setRev] = useState<ReviewCfg>(() => {
+    const r = store.storefront?.reviews;
+    return {
+      enabled: r?.enabled !== false,
+      who: r?.who === "anyone" || r?.who === "customers" || r?.who === "verified" ? r.who : "verified",
+      autoApprove: Boolean(r?.autoApprove),
+      autoApproveHighOnly: Boolean(r?.autoApproveHighOnly),
+      verifiedBadge: r?.verifiedBadge !== false,
+    };
+  });
   const money = (k: "cod" | "upi" | "razorpay" | "freeAbove" | "minOrder") => <label className="flex items-center rounded-2xl border border-border bg-background px-4 focus-within:border-foreground/40"><span className="text-muted">₹</span><input inputMode="numeric" value={ship[k] || ""} onChange={(e) => setShip({ ...ship, [k]: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} placeholder="0" className="w-full bg-transparent px-2 py-3 text-[15px] outline-none" /></label>;
-  const setTm = (x: Partial<S["testimonials"]>) => setS({ ...s, testimonials: { ...tm, ...x } });
-  const setItem = (id: string, x: Partial<Testi>) => setTm({ items: tm.items.map((t) => (t.id === id ? { ...t, ...x } : t)) });
 
   async function save() {
     setBusy(true); setMsg(null);
     const body =
-      section === "profile" ? { name: s.name, tagline: s.tagline, logo_key: s.logo_key, banner_key: s.banner_key, contact: s.contact }
+      section === "profile" ? { name: s.name, tagline: s.tagline, logo_key: s.logo_key, banner_key: s.banner_key, size_chart_key: s.size_chart_key ?? null, contact: s.contact }
       : section === "tax" ? { tax: s.tax }
-      : section === "reviews" ? { testimonials: s.testimonials }
-      : section === "delivery" ? { shipping: ship }
+      : section === "reviews" ? { reviews: rev }
+      : section === "delivery" ? { shipping: ship, guestCheckout }
       : section === "payments" ? { payments: { cod: s.payments.cod, upi: s.payments.upi, razorpay: { on: s.payments.razorpay.on, key_id: s.payments.razorpay.key_id, key_secret: secret } } }
       : { pages: s.pages };
     const r = await api<{ store: S }>("/api/store/settings", "PATCH", body);
@@ -61,6 +76,15 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
             <Field label="Store name"><input value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} className={input} /></Field>
             <Field label="Tagline" hint="One line under your name on the home page"><input value={s.tagline} onChange={(e) => setS({ ...s, tagline: e.target.value })} placeholder="Handcrafted ethnic wear, delivered across India" className={input} /></Field>
             <p className="rounded-2xl bg-foreground/[.04] px-4 py-3 text-sm text-muted">Your store story, headline and photos are now in <a href="/seller/storefront?tab=about" className="font-semibold text-foreground underline underline-offset-4">Storefront → About</a>.</p>
+          </div>
+          <div className={cn(card, "space-y-3 p-5")}>
+            <div>
+              <p className="font-display text-lg font-bold">Size chart</p>
+              <p className="text-sm text-muted">One image for every product by default. A product can override it in the product editor.</p>
+            </div>
+            <div className="max-w-xs">
+              <ImagePick label="Common size chart" kind="banner" aspect="aspect-[3/4]" value={s.size_chart_key ?? null} onChange={(k) => setS({ ...s, size_chart_key: k })} />
+            </div>
           </div>
           <div className={cn(card, "grid gap-4 p-5 sm:grid-cols-2")}>
             <Field label="Phone"><input value={s.contact.phone ?? ""} onChange={(e) => c("phone", e.target.value)} inputMode="tel" className={input} /></Field>
@@ -141,29 +165,74 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
       )}
 
       {section === "reviews" && (
-        <div className="space-y-3">
-          <Toggle on={tm.on} onChange={(v) => setTm({ on: v })} label="Show testimonials on my store" sub={tm.on ? `${tm.items.filter((t) => t.on).length} visible on your home page` : "Off — the section is hidden from shoppers"} />
-          {tm.items.map((t, i) => (
-            <div key={t.id} className={cn(card, "space-y-3 p-4", !t.on && "opacity-70")}>
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-xs font-bold tracking-[2px] text-muted">REVIEW {i + 1}</p>
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => setItem(t.id, { on: !t.on })} className={cn("rounded-full px-3 py-1.5 text-xs font-bold", t.on ? "bg-emerald-500/10 text-emerald-600" : "bg-foreground/5 text-muted")}>{t.on ? "Visible" : "Hidden"}</button>
-                  <button type="button" onClick={() => setTm({ items: tm.items.filter((x) => x.id !== t.id) })} aria-label="Delete review" className="grid size-8 place-items-center rounded-full text-red-500 hover:bg-red-500/10"><Trash2 className="size-4" /></button>
+        <div className="space-y-4">
+          <div className={cn(card, "space-y-4 p-5")}>
+            <div>
+              <p className="font-display text-lg font-bold">Product reviews</p>
+              <p className="text-sm text-muted">Control who can leave a review on product pages. Home-page testimonials stay under Storefront → Reviews.</p>
+            </div>
+            <Toggle
+              on={rev.enabled}
+              onChange={(v) => setRev({ ...rev, enabled: v })}
+              label="Enable reviews"
+              sub={rev.enabled ? "On — review form and list show on product pages" : "Off — form and list are hidden from shoppers"}
+            />
+          </div>
+
+          {rev.enabled && (
+            <>
+              <div className={cn(card, "space-y-3 p-5")}>
+                <div>
+                  <p className="font-semibold">Who can review</p>
+                  <p className="text-xs text-muted">Enforced on the server, not only in the UI.</p>
+                </div>
+                <div className="space-y-2">
+                  {WHO_OPTS.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      onClick={() => setRev({ ...rev, who: o.id })}
+                      className={cn(
+                        "flex w-full flex-col rounded-2xl border px-4 py-3.5 text-left transition",
+                        rev.who === o.id ? "border-foreground bg-foreground/[.04]" : "border-border hover:border-foreground/30",
+                      )}
+                    >
+                      <span className="text-[15px] font-semibold">{o.label}</span>
+                      <span className="mt-0.5 text-xs text-muted">{o.sub}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <input value={t.name} onChange={(e) => setItem(t.id, { name: e.target.value })} placeholder="Customer name" className={input} />
-                <input value={t.place} onChange={(e) => setItem(t.id, { place: e.target.value })} placeholder="City (optional)" className={input} />
+
+              <div className={cn(card, "space-y-4 p-5")}>
+                <Toggle
+                  on={rev.autoApprove}
+                  onChange={(v) => setRev({ ...rev, autoApprove: v, autoApproveHighOnly: v ? rev.autoApproveHighOnly : false })}
+                  label="Auto-approve reviews"
+                  sub={rev.autoApprove ? "New reviews publish on the product page instantly" : "Off — new reviews wait in Buyer reviews until you approve"}
+                />
+                {rev.autoApprove && (
+                  <Toggle
+                    on={rev.autoApproveHighOnly}
+                    onChange={(v) => setRev({ ...rev, autoApproveHighOnly: v })}
+                    label="Only auto-approve 4–5 star"
+                    sub="1–3 star reviews still need your approval"
+                  />
+                )}
               </div>
-              <textarea value={t.text} onChange={(e) => setItem(t.id, { text: e.target.value })} rows={3} placeholder="What did they say?" className={cn(input, "resize-y text-sm")} />
-              <div className="flex items-center gap-1">
-                {[1, 2, 3, 4, 5].map((n) => <button type="button" key={n} onClick={() => setItem(t.id, { rating: n })} aria-label={`${n} stars`} className="p-1"><Star className={cn("size-5", n <= t.rating ? "fill-amber-400 text-amber-400" : "text-foreground/20")} /></button>)}
+
+              <div className={cn(card, "space-y-3 p-5")}>
+                <Toggle
+                  on={rev.verifiedBadge}
+                  onChange={(v) => setRev({ ...rev, verifiedBadge: v })}
+                  label="Show “Verified buyer” badge"
+                  sub="On reviews linked to a delivered order"
+                />
+                <p className="rounded-2xl bg-foreground/[.03] px-4 py-3 text-sm text-muted">
+                  Moderate submissions in <a href="/seller/reviews" className="font-semibold text-foreground underline underline-offset-4">Buyer reviews</a>.
+                </p>
               </div>
-            </div>
-          ))}
-          {tm.items.length < 30 && (
-            <button type="button" onClick={() => setTm({ items: [...tm.items, { id: `t${Date.now().toString(36)}`, name: "", place: "", text: "", rating: 5, on: true }] })} className="flex w-full items-center justify-center gap-2 rounded-[1.6rem] border-2 border-dashed border-border py-4 text-sm font-semibold text-muted transition hover:border-foreground/30 hover:text-foreground"><Plus className="size-4" /> Add a testimonial</button>
+            </>
           )}
         </div>
       )}
@@ -228,6 +297,19 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
                 </div>
               </Field>
             )}
+          </div>
+
+          <div className={cn(card, "space-y-4 p-5")}>
+            <div>
+              <p className="font-display text-lg font-bold">Guest checkout</p>
+              <p className="text-sm text-muted">Let shoppers place an order without logging in. Their phone or email creates an account (or maps to an existing one) so they can track orders later.</p>
+            </div>
+            <Toggle
+              on={guestCheckout}
+              onChange={setGuestCheckout}
+              label="Allow guest checkout"
+              sub={guestCheckout ? "On — guests can order; phone/email links the order to an account" : "Off — shoppers must log in before placing an order"}
+            />
           </div>
         </div>
       )}

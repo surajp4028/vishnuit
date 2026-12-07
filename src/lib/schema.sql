@@ -193,6 +193,7 @@ CREATE TABLE IF NOT EXISTS stores (
   tagline VARCHAR(200) NULL,
   logo_key VARCHAR(400) NULL,
   banner_key VARCHAR(400) NULL,
+  size_chart_key VARCHAR(400) NULL,
   about TEXT NULL,
   contact JSON NULL,
   pages JSON NULL,

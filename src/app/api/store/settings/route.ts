@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { isCatalogKey } from "@/lib/server/s3";
 import { exec } from "@/lib/server/db";
-import { PAGE_KEYS, effectivePlan, encryptSecret, getCatalogConfig, getStoreForUser, storeForOwner, type StorePages, type StorePayments, type StoreTax, type StoreTestimonials, type StoreFront, HIGHLIGHT_ICONS, type HighlightIcon } from "@/lib/server/catalog";
+import { PAGE_KEYS, effectivePlan, encryptSecret, getCatalogConfig, getStoreForUser, storeForOwner, type StorePages, type StorePayments, type StoreTax, type StoreTestimonials, type StoreFront, HIGHLIGHT_ICONS, type HighlightIcon, hydrateReviewSettings } from "@/lib/server/catalog";
 import { requireStoreApi, str } from "@/lib/server/store-auth";
 
 /** Social links must be real https URLs (blocks javascript: and other schemes). */
@@ -21,6 +21,9 @@ export async function PATCH(req: Request) {
   const about = b.about !== undefined ? str(b.about, 8000) : store.about;
   const logo = b.logo_key !== undefined ? (ownKey(b.logo_key) ? (b.logo_key as string | null) : store.logo_key) : store.logo_key;
   const banner = b.banner_key !== undefined ? (ownKey(b.banner_key) ? (b.banner_key as string | null) : store.banner_key) : store.banner_key;
+  const sizeChart = b.size_chart_key !== undefined
+    ? (b.size_chart_key === null || ownKey(b.size_chart_key) ? (b.size_chart_key as string | null) : store.size_chart_key)
+    : store.size_chart_key;
 
   const c = (b.contact ?? {}) as Record<string, unknown>;
   const contact = b.contact ? {
@@ -108,6 +111,8 @@ export async function PATCH(req: Request) {
         };
       })(),
       closed: (() => { const x = (f.closed ?? {}) as Record<string, unknown>; return { on: Boolean(x.on), message: str(x.message, 200) }; })(),
+      guestCheckout: f.guestCheckout !== false,
+      reviews: hydrateReviewSettings(f.reviews ?? store.storefront.reviews),
       favicon: f.favicon && ownKey(f.favicon) ? String(f.favicon) : null,
       wa: (() => { const w = (f.wa ?? {}) as { on?: unknown; number?: unknown }; const d = String(w.number ?? "").replace(/\D/g, ""); const n = d.length === 10 ? `91${d}` : d.length === 12 && d.startsWith("91") ? d : ""; return { on: w.on !== false, number: n }; })(),
       pixels: (() => { const x = (f.pixels ?? {}) as Record<string, unknown>; return { meta: str(x.meta, 20).replace(/\D/g, ""), ga: str(x.ga, 20).toUpperCase() }; })(),
@@ -126,11 +131,17 @@ export async function PATCH(req: Request) {
         cod: n(x.cod), upi: n(x.upi), razorpay: n(x.razorpay), freeAbove: n(x.freeAbove), minOrder: n(x.minOrder), perItem: x.perItem !== false,
         returns: { on: Boolean(ret.on), days: Math.min(60, Math.max(1, Math.round(Number(ret.days) || 7))) },
       },
+      ...(b.guestCheckout !== undefined ? { guestCheckout: Boolean(b.guestCheckout) } : {}),
     };
   }
 
-  await exec("UPDATE stores SET name=?, tagline=?, about=?, logo_key=?, banner_key=?, contact=?, pages=?, payments=?, tax=?, testimonials=?, storefront=? WHERE id=?", [
-    name, tagline || null, about || null, logo, banner, JSON.stringify(contact), JSON.stringify(pages), JSON.stringify(payments), JSON.stringify(tax), JSON.stringify(testimonials), JSON.stringify(storefront), store.id,
+  // Settings → Reviews tab (product reviews policy, not home testimonials).
+  if (b.reviews && !b.storefront) {
+    storefront = { ...storefront, reviews: hydrateReviewSettings(b.reviews) };
+  }
+
+  await exec("UPDATE stores SET name=?, tagline=?, about=?, logo_key=?, banner_key=?, size_chart_key=?, contact=?, pages=?, payments=?, tax=?, testimonials=?, storefront=? WHERE id=?", [
+    name, tagline || null, about || null, logo, banner, sizeChart, JSON.stringify(contact), JSON.stringify(pages), JSON.stringify(payments), JSON.stringify(tax), JSON.stringify(testimonials), JSON.stringify(storefront), store.id,
   ]);
   revalidatePath(`/catalog/@${store.handle}`, "layout");
   const fresh = await getStoreForUser(store.user_id);

@@ -1,11 +1,11 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Film, Images, AlertTriangle, ChevronLeft, Copy, ExternalLink, Loader2, PackagePlus, Pencil, Plus, Search, Star, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { flattenTree } from "@/lib/category-tree";
 import { isColourOption } from "@/lib/colors";
 import { ValuesEditor, type Attr } from "@/components/seller/attributes";
-import { api, btnDark, btnLight, card, Field, Gallery, imgUrl, inr, input, MediaPicker, ProgressRing, Toggle, uploadVideo } from "./ui";
+import { api, btnDark, btnLight, card, Field, Gallery, ImagePick, imgUrl, inr, input, MediaPicker, ProgressRing, Toggle, uploadVideo } from "./ui";
 
 type Variant = { key: string; price: number | null; stock: number | null; sku?: string | null };
 export type P = {
@@ -244,6 +244,8 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
 type Opt = { name: string; values: string[]; swatches: Record<string, string> };
 
 function ProductEditor({ initial, copyFrom, categories, setCategories, attributes, all, onClose, onSaved, onDeleted }: { initial: P | null; copyFrom: P | null; categories: C[]; setCategories: (c: C[]) => void; attributes: Attr[]; all: P[]; onClose: () => void; onSaved: (p: P) => void; onDeleted: (id: number, archived?: boolean) => void }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
   const src = initial ?? copyFrom;
   const inferredType = (src?.product_type as "simple" | "variable" | "affiliate" | undefined)
     ?? ((src?.options?.length ?? 0) > 0 ? "variable" : "simple");
@@ -261,7 +263,7 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
     variants: (src?.variants ?? []).map((v) => ({ ...v, sku: initial ? v.sku ?? null : null })) as Variant[],
     product_type: inferredType as "simple" | "variable" | "affiliate",
     affiliate_url: src?.affiliate_url ?? "",
-    size_chart: src?.size_chart ?? "",
+    size_chart: (src?.size_chart && !src.size_chart.includes("\n") ? src.size_chart : "") || "",
   }));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -270,6 +272,18 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
   const [askDelete, setAskDelete] = useState(false);
   const [bulkStock, setBulkStock] = useState("");
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((s) => ({ ...s, [k]: v }));
+
+  // Open at the top with the name field focused (never inherit a previous scroll / bottom focus).
+  useEffect(() => {
+    const body = scrollRef.current;
+    if (body) body.scrollTop = 0;
+    const id = window.requestAnimationFrame(() => {
+      if (body) body.scrollTop = 0;
+      try { nameRef.current?.focus({ preventScroll: true }); } catch { nameRef.current?.focus(); }
+      if (body) body.scrollTop = 0;
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, []);
 
   const isVariable = f.product_type === "variable";
   const isAffiliate = f.product_type === "affiliate";
@@ -335,7 +349,7 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
             </div>
           </div>
         )}
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6">
+        <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6">
           <div className={section}><Gallery value={f.images} onChange={(v) => set("images", v)} /></div>
 
           <div className={section}>
@@ -344,23 +358,24 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
           </div>
 
           <div className={section}>
-            {h("Product type", "Simple = one SKU. Variable = sizes/colours. Affiliate = external buy link (no cart).")}
-            <div className="grid grid-cols-3 gap-2">
+            {h("Product type", "Pick how shoppers buy this item. You can change it later.")}
+            <div className="grid gap-2 sm:grid-cols-3">
               {([
-                ["simple", "Simple"],
-                ["variable", "Variable"],
-                ["affiliate", "Affiliate"],
-              ] as const).map(([id, lab]) => (
+                ["simple", "Simple", "One price, one stock. Everyday products."],
+                ["variable", "Variable", "Sizes or colours — each combo has its own stock."],
+                ["affiliate", "Affiliate", "External buy link. No cart on your store."],
+              ] as const).map(([id, lab, sub]) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => set("product_type", id)}
                   className={cn(
-                    "rounded-2xl border px-3 py-3 text-center text-[13px] font-bold transition",
-                    f.product_type === id ? "border-foreground bg-foreground text-background" : "border-border text-muted hover:border-foreground/30 hover:text-foreground",
+                    "rounded-2xl border px-3.5 py-3.5 text-left transition",
+                    f.product_type === id ? "border-foreground bg-foreground text-background shadow-sm" : "border-border text-foreground hover:border-foreground/35",
                   )}
                 >
-                  {lab}
+                  <span className="block text-[13px] font-extrabold tracking-wide">{lab}</span>
+                  <span className={cn("mt-1 block text-[11px] leading-snug", f.product_type === id ? "text-background/75" : "text-muted")}>{sub}</span>
                 </button>
               ))}
             </div>
@@ -368,7 +383,7 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
 
           <div className={section}>
             {h("Basics")}
-            <Field label="Product name"><input value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Cotton Kurta Set" className={input} /></Field>
+            <Field label="Product name"><input ref={nameRef} value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Cotton Kurta Set" className={input} /></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Price (₹)"><input value={f.price} onChange={(e) => set("price", e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="999" className={input} /></Field>
               <Field label="MRP (₹)" hint="Shown struck-through"><input value={f.compare_price} onChange={(e) => set("compare_price", e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="1499" className={input} /></Field>
@@ -379,9 +394,6 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
               </Field>
             )}
             <Field label="Description"><textarea value={f.description} onChange={(e) => set("description", e.target.value)} rows={4} placeholder="Fabric, fit, care, what's included…" className={cn(input, "resize-y")} /></Field>
-            <Field label="Size chart (optional)" hint="Shown on the product page. Plain text is fine — one size per line.">
-              <textarea value={f.size_chart} onChange={(e) => set("size_chart", e.target.value)} rows={4} placeholder={"S — Bust 34\" / Waist 28\"\nM — Bust 36\" / Waist 30\"\nL — Bust 38\" / Waist 32\""} className={cn(input, "resize-y font-mono text-[13px]")} />
-            </Field>
           </div>
 
           <div className={section}>
@@ -495,6 +507,19 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
           <div className={section}>
             {h("Related products", "Shown under “You may also like”. If you pick fewer than 4, we add 4 more from the same category.")}
             <RelatedPicker value={f.related} onChange={(v) => set("related", v)} all={all.filter((x) => x.id !== initial?.id)} />
+          </div>
+
+          <div className={cn(section, "max-w-xs sm:ml-auto")}>
+            {h("Size chart", f.size_chart
+              ? "Overrides the store default for this product."
+              : "Use store default — upload here only to override for this product.")}
+            <ImagePick
+              label="Size chart"
+              kind="banner"
+              aspect="aspect-[3/4]"
+              value={f.size_chart || null}
+              onChange={(k) => set("size_chart", k ?? "")}
+            />
           </div>
 
           <div className="space-y-2.5">

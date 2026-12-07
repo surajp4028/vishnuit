@@ -97,6 +97,10 @@ export default async function ProductPage({ params }: { params: Promise<{ handle
                 p={{ id: p.id, slug: p.slug, name: p.name, price: p.price, compare_price: p.compare_price, stock: p.stock, options: p.options, variants: p.variants, gst_rate: p.gst_rate, low_stock: p.low_stock, product_type: p.product_type, affiliate_url: p.affiliate_url }}
                 image={images[0] ?? null} base={base} whatsapp={s.contact.whatsapp ?? ""} storeName={s.name}
                 handle={s.handle} wished={wished}
+                sizeGuideUrl={(() => {
+                  const prod = p.size_chart && !p.size_chart.includes("\n") ? imgUrl(p.size_chart) : null;
+                  return prod || imgUrl(s.size_chart_key) || null;
+                })()}
               />
             </div>
             {perks.length > 0 && (
@@ -111,12 +115,6 @@ export default async function ProductPage({ params }: { params: Promise<{ handle
                 <details open className={acc}>
                   <summary className={sum}>Product details<ChevronDown className="size-4 transition group-open:rotate-180" /></summary>
                   <p className="pb-6 text-[15px] leading-relaxed whitespace-pre-line text-foreground/80">{p.description}</p>
-                </details>
-              )}
-              {p.size_chart && (
-                <details className={acc}>
-                  <summary className={sum}>Size chart<ChevronDown className="size-4 transition group-open:rotate-180" /></summary>
-                  <p className="pb-6 font-mono text-[13px] leading-relaxed whitespace-pre-line text-foreground/80">{p.size_chart}</p>
                 </details>
               )}
               {p.sku && (

@@ -85,7 +85,10 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
   if (box.w === undefined) return { error: "Weight should be a number in kg (e.g. 0.3), up to 100." } as const;
   if (box.l === undefined || box.b === undefined || box.h === undefined) return { error: "Length, width and height should be in cm, up to 300." } as const;
   const ship_box = product_type === "affiliate" ? null : (Object.values(box).some((v) => v != null) ? box : null);
-  const size_chart = str(b.size_chart, 20000) || null;
+  // Size chart is an uploaded image key (store default applies when empty).
+  const sizeRaw = b.size_chart === null || b.size_chart === "" ? null : str(b.size_chart, 400);
+  const size_chart = sizeRaw ? (isCatalogKey(sizeRaw, storeCode) ? sizeRaw : null) : null;
+  if (sizeRaw && !size_chart) return { error: "Size chart image is invalid. Upload again from your media library." } as const;
   return {
     data: {
       name, price, compare_price: compare && compare > price ? compare : null,

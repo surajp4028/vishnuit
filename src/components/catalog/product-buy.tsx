@@ -8,6 +8,7 @@ import { rupee, useCart } from "./cart";
 import { Lightbox } from "./lightbox";
 import { ProductVideo } from "./product-video";
 import { WishlistButton } from "./wishlist-button";
+import { SizeGuideModal } from "./size-guide-modal";
 import { hexFor, isColourOption, isLight } from "@/lib/colors";
 
 type P = {
@@ -68,7 +69,7 @@ export function ProductGallery({ images, name, badge, video }: { images: string[
   );
 }
 
-export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished }: { p: P; image: string | null; base: string; whatsapp: string; storeName: string; handle?: string; wished?: boolean }) {
+export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished, sizeGuideUrl }: { p: P; image: string | null; base: string; whatsapp: string; storeName: string; handle?: string; wished?: boolean; sizeGuideUrl?: string | null }) {
   const router = useRouter();
   const { add } = useCart();
   const [sel, setSel] = useState<Record<string, string>>({});
@@ -76,8 +77,16 @@ export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished
   const [added, setAdded] = useState(false);
   const [err, setErr] = useState("");
   const [showBar, setShowBar] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const ctaRef = useRef<HTMLDivElement>(null);
   const needs = p.options.filter((o) => o.values.length);
+  const sizeGuideAnchor = (() => {
+    if (!sizeGuideUrl) return -1;
+    const sizeIdx = needs.findIndex((o) => !isColourOption(o.name) && /size|fit|waist|bust/i.test(o.name));
+    if (sizeIdx >= 0) return sizeIdx;
+    const nonColour = needs.findIndex((o) => !isColourOption(o.name));
+    return nonColour >= 0 ? nonColour : (needs.length ? 0 : -1);
+  })();
   const key = needs.length && needs.every((o) => sel[o.name]) ? needs.map((o) => sel[o.name]).join(" / ") : null;
   const variant = useMemo(() => (key ? p.variants.find((v) => v.key === key) ?? null : null), [key, p.variants]);
   const price = variant?.price ?? p.price;
@@ -156,7 +165,15 @@ export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished
 
       {needs.map((o, oi) => (
         <div key={o.name} className="mt-7">
-          <div className="flex items-center justify-between"><p className="text-[13px] font-bold tracking-[1.5px] uppercase">{isColourOption(o.name) ? "Colour" : `Select ${o.name}`}</p>{sel[o.name] && <p className="text-xs text-muted">Selected: <b className="text-foreground">{sel[o.name]}</b></p>}</div>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[13px] font-bold tracking-[1.5px] uppercase">{isColourOption(o.name) ? "Colour" : `Select ${o.name}`}</p>
+            <div className="flex items-center gap-3">
+              {sizeGuideUrl && sizeGuideAnchor === oi && (
+                <button type="button" onClick={() => setGuideOpen(true)} className="text-xs font-bold text-foreground underline underline-offset-4">Size guide</button>
+              )}
+              {sel[o.name] && <p className="text-xs text-muted">Selected: <b className="text-foreground">{sel[o.name]}</b></p>}
+            </div>
+          </div>
           {isColourOption(o.name) ? (
             <div className="mt-3 flex flex-wrap gap-3">
               {o.values.map((v) => {
@@ -195,6 +212,9 @@ export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished
         </div>
       ))}
       {err && <p className="mt-3 text-sm font-semibold text-[#ff3f6c]">{err}</p>}
+      {sizeGuideUrl && sizeGuideAnchor < 0 && (
+        <button type="button" onClick={() => setGuideOpen(true)} className="mt-5 text-xs font-bold text-foreground underline underline-offset-4">Size guide</button>
+      )}
 
       <div className="mt-7 flex items-center gap-4">
         <div className="flex items-center rounded-full border border-border">
@@ -237,6 +257,7 @@ export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished
           <button disabled={soldOut} onClick={buyNow} className="h-12 shrink-0 rounded-2xl bg-foreground px-5 text-xs font-extrabold text-background uppercase disabled:opacity-40">Buy now</button>
         </div>
       </div>
+      {sizeGuideUrl && <SizeGuideModal src={sizeGuideUrl} open={guideOpen} onClose={() => setGuideOpen(false)} />}
     </div>
   );
 }

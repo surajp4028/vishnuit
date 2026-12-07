@@ -128,6 +128,8 @@ for (const sql of [
   "ALTER TABLE store_products ADD COLUMN product_type VARCHAR(20) NOT NULL DEFAULT 'simple' AFTER status",
   "ALTER TABLE store_products ADD COLUMN affiliate_url VARCHAR(500) NULL AFTER product_type",
   "ALTER TABLE store_products ADD COLUMN size_chart TEXT NULL AFTER affiliate_url",
+  // Store-level common size chart image (products may override via store_products.size_chart).
+  "ALTER TABLE stores ADD COLUMN size_chart_key VARCHAR(400) NULL AFTER banner_key",
 ]) {
   try { await conn.query(sql); console.log("✓ migrated:", sql.slice(0, 60)); }
   catch (e) { if (!["ER_DUP_FIELDNAME", "ER_DUP_KEYNAME"].includes((e as { code?: string }).code ?? "")) throw e; }
