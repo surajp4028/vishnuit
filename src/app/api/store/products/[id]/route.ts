@@ -15,7 +15,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   // Quick toggles from the list (status / featured) without resending the whole product.
   if (body.quick) {
-    if (body.status === "active" || body.status === "draft") await exec("UPDATE store_products SET status=? WHERE id=? AND store_id=?", [body.status, id, store.id]);
+    if (body.status === "active" || body.status === "draft" || body.status === "archived") await exec("UPDATE store_products SET status=? WHERE id=? AND store_id=?", [body.status, id, store.id]);
     if (typeof body.featured === "boolean") await exec("UPDATE store_products SET featured=? WHERE id=? AND store_id=?", [body.featured ? 1 : 0, id, store.id]);
   } else {
     const cats = (await query<{ id: number }>("SELECT id FROM store_categories WHERE store_id=?", [store.id])).map((c) => c.id);
@@ -24,8 +24,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const d = p.data;
     const video = await ownVideo(store.id, d.video); // ignore keys that weren't uploaded through the library
     await exec(
-      "UPDATE store_products SET category_id=?, name=?, description=?, price=?, compare_price=?, gst_rate=?, hsn=?, ship_box=?, sku=?, stock=?, low_stock=?, images=?, video=?, options=?, variants=?, related=?, status=?, featured=? WHERE id=? AND store_id=?",
-      [d.category_id, d.name, d.description, d.price, d.compare_price, d.gst_rate, d.hsn, d.ship_box ? JSON.stringify(d.ship_box) : null, d.sku, d.stock, d.low_stock, JSON.stringify(d.images), video, JSON.stringify(d.options), JSON.stringify(d.variants), JSON.stringify(await ownIds(store.id, d.related.filter((r) => r !== id))), d.status, d.featured, id, store.id],
+      "UPDATE store_products SET category_id=?, name=?, description=?, price=?, compare_price=?, gst_rate=?, hsn=?, ship_box=?, sku=?, stock=?, low_stock=?, images=?, video=?, options=?, variants=?, related=?, status=?, featured=?, product_type=?, affiliate_url=?, size_chart=? WHERE id=? AND store_id=?",
+      [d.category_id, d.name, d.description, d.price, d.compare_price, d.gst_rate, d.hsn, d.ship_box ? JSON.stringify(d.ship_box) : null, d.sku, d.stock, d.low_stock, JSON.stringify(d.images), video, JSON.stringify(d.options), JSON.stringify(d.variants), JSON.stringify(await ownIds(store.id, d.related.filter((r) => r !== id))), d.status, d.featured, d.product_type, d.affiliate_url, d.size_chart, id, store.id],
     );
     await mergeIntoLibrary(store.id, p.data.options).catch(() => {});
   }
@@ -34,13 +34,31 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   return Response.json({ ok: true, product: hydrateProduct(row!) });
 }
 
-/** Delete a product. With ?images=1 its photos (and video) are also removed from S3 (unless another product still uses them). */
+/** Remove a product from the catalog. If any order still references it, soft-archive
+ *  (status=archived) so order JSON snapshots stay intact. Hard-delete only when unused. */
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const a = await requireStoreApi();
   if (a instanceof Response) return a;
   const id = Number((await params).id);
   const row = await queryOne<{ images: unknown; video: string | null }>("SELECT images, video FROM store_products WHERE id=? AND store_id=?", [id, a.store.id]);
   if (!row) return Response.json({ error: "Product not found." }, { status: 404 });
+
+  // Orders store line items as JSON (name/price/variant/image). Never cascade-delete them.
+  // MariaDB wants the needle as a JSON literal string (e.g. "30"), not CAST(... AS JSON).
+  const referenced = await queryOne<{ id: number }>(
+    "SELECT id FROM store_orders WHERE store_id=? AND JSON_CONTAINS(JSON_EXTRACT(items, '$[*].id'), ?, '$') LIMIT 1",
+    [a.store.id, String(id)],
+  );
+  if (referenced) {
+    await exec("UPDATE store_products SET status='archived', featured=0 WHERE id=? AND store_id=?", [id, a.store.id]);
+    revalidatePath(`/catalog/@${a.store.handle}`, "layout");
+    return Response.json({
+      ok: true,
+      archived: true,
+      message: "Product archived — past orders still keep its name, price, image and options.",
+    });
+  }
+
   await exec("DELETE FROM store_products WHERE id=? AND store_id=?", [id, a.store.id]);
   revalidatePath(`/catalog/@${a.store.handle}`, "layout");
   if (new URL(req.url).searchParams.get("images") !== "1") return Response.json({ ok: true });

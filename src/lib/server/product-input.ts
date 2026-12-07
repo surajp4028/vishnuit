@@ -18,6 +18,10 @@ function toStock(v: unknown): number | null | undefined {
 export function parseProduct(b: Record<string, unknown>, storeCode: string, categoryIds: number[]) {
   const name = str(b.name, 160);
   if (name.length < 2) return { error: "Enter the product name." } as const;
+  const rawType = str(b.product_type, 20);
+  let product_type: "simple" | "variable" | "affiliate" =
+    rawType === "variable" || rawType === "affiliate" || rawType === "simple" ? rawType : "simple";
+
   const price = num(b.price);
   if (price == null || price <= 0 || price > MAX_PRICE) return { error: "Enter a valid price (more than ₹0, up to ₹1,00,00,000)." } as const;
   const compareRaw = num(b.compare_price);
@@ -25,7 +29,15 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
   const stockRaw = toStock(b.stock);
   if (stockRaw === undefined) return { error: "Stock must be a whole number." } as const;
   const images = (Array.isArray(b.images) ? b.images : []).filter((k): k is string => isCatalogKey(k, storeCode, "product")).slice(0, 10);
-  const options = (Array.isArray(b.options) ? b.options : [])
+
+  let affiliate_url: string | null = null;
+  if (product_type === "affiliate") {
+    const url = str(b.affiliate_url, 500).trim();
+    if (!/^https?:\/\//i.test(url)) return { error: "Enter a full affiliate link starting with https://" } as const;
+    affiliate_url = url;
+  }
+
+  let options = (Array.isArray(b.options) ? b.options : [])
     .map((o: { name?: unknown; values?: unknown; swatches?: unknown }) => {
       const values = (Array.isArray(o?.values) ? o.values : String(o?.values ?? "").split(",")).map((v: unknown) => str(v, 40)).filter(Boolean).slice(0, 30);
       // Colour swatches: only for listed values, only #rrggbb.
@@ -35,6 +47,15 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
     })
     .filter((o) => o.name && o.values.length)
     .slice(0, 3);
+
+  // Non-variable types never keep option matrices.
+  if (product_type !== "variable") {
+    options = [];
+  } else if (!options.length) {
+    // Empty options → treat as simple so the storefront doesn't break.
+    product_type = "simple";
+  }
+
   // A variant key is "Red / M" — one value per option, in option order. Anything else can never be bought, so drop it.
   const validKey = (k: string) => {
     const parts = k.split(" / ");
@@ -42,14 +63,16 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
   };
   const rawVariants = (Array.isArray(b.variants) ? b.variants : []) as { key?: unknown; price?: unknown; stock?: unknown; sku?: unknown }[];
   const variants = [];
-  for (const v of rawVariants.slice(0, 200)) {
-    const key = str(v?.key, 120);
-    if (!key || !options.length || !validKey(key)) continue;
-    const vp = num(v?.price);
-    if (vp != null && (vp <= 0 || vp > MAX_PRICE)) return { error: `Enter a valid price for ${key}.` } as const;
-    const vs = toStock(v?.stock);
-    if (vs === undefined) return { error: `Stock for ${key} must be a whole number.` } as const;
-    variants.push({ key, price: vp, stock: vs, sku: str(v?.sku, 60) || null });
+  if (product_type === "variable") {
+    for (const v of rawVariants.slice(0, 200)) {
+      const key = str(v?.key, 120);
+      if (!key || !options.length || !validKey(key)) continue;
+      const vp = num(v?.price);
+      if (vp != null && (vp <= 0 || vp > MAX_PRICE)) return { error: `Enter a valid price for ${key}.` } as const;
+      const vs = toStock(v?.stock);
+      if (vs === undefined) return { error: `Stock for ${key} must be a whole number.` } as const;
+      variants.push({ key, price: vp, stock: vs, sku: str(v?.sku, 60) || null });
+    }
   }
   const cat = b.category_id ? Number(b.category_id) : null;
   // GST slab for this product (empty = use the store's default rate).
@@ -61,12 +84,13 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
   const box = { w: dim(b.weight, 100), l: dim(b.length, 300), b: dim(b.width, 300), h: dim(b.height, 300) };
   if (box.w === undefined) return { error: "Weight should be a number in kg (e.g. 0.3), up to 100." } as const;
   if (box.l === undefined || box.b === undefined || box.h === undefined) return { error: "Length, width and height should be in cm, up to 300." } as const;
-  const ship_box = Object.values(box).some((v) => v != null) ? box : null;
+  const ship_box = product_type === "affiliate" ? null : (Object.values(box).some((v) => v != null) ? box : null);
+  const size_chart = str(b.size_chart, 20000) || null;
   return {
     data: {
       name, price, compare_price: compare && compare > price ? compare : null,
       description: str(b.description, 10000) || null, sku: str(b.sku, 60) || null,
-      stock: stockRaw,
+      stock: product_type === "variable" || product_type === "affiliate" ? null : stockRaw,
       category_id: cat && categoryIds.includes(cat) ? cat : null,
       images, options, variants,
       status: b.status === "draft" ? "draft" : "active",
@@ -74,7 +98,10 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
       gst_rate: gstIn, hsn, ship_box,
       video: isCatalogKey(b.video, storeCode, "video") ? (b.video as string) : null,
       related: [...new Set((Array.isArray(b.related) ? b.related : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 12),
-      low_stock: b.low_stock === "" || b.low_stock == null ? null : Math.min(9999, Math.max(0, Math.floor(Number(b.low_stock) || 0))),
+      low_stock: product_type === "affiliate" ? null : (b.low_stock === "" || b.low_stock == null ? null : Math.min(9999, Math.max(0, Math.floor(Number(b.low_stock) || 0)))),
+      product_type,
+      affiliate_url,
+      size_chart,
     },
   } as const;
 }

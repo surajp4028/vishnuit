@@ -57,6 +57,37 @@ export const emptyTestimonials = (): StoreTestimonials => ({ on: false, items: [
 export const HIGHLIGHT_ICONS = ["truck", "shield", "rotate", "message", "gift", "star", "sparkles", "leaf", "badge", "clock", "package", "heart"] as const;
 export type HighlightIcon = (typeof HIGHLIGHT_ICONS)[number];
 export type StoreBanner = { id: string; key: string; title: string; subtitle: string; cta: string; link: string };
+/** Who may leave a product review on the PDP. Default matches the old hardcoded gate. */
+export type ReviewWho = "anyone" | "customers" | "verified";
+export type StoreReviewSettings = {
+  enabled: boolean;
+  who: ReviewWho;
+  /** When true, new reviews publish immediately (unless highOnly filters them). */
+  autoApprove: boolean;
+  /** With autoApprove: only 4–5★ go live; lower ratings stay pending. */
+  autoApproveHighOnly: boolean;
+  /** Show a "Verified buyer" badge on reviews tied to a delivered order. */
+  verifiedBadge: boolean;
+};
+export const emptyReviewSettings = (): StoreReviewSettings => ({
+  enabled: true,
+  who: "verified",
+  autoApprove: false,
+  autoApproveHighOnly: false,
+  verifiedBadge: true,
+});
+export function hydrateReviewSettings(raw: unknown): StoreReviewSettings {
+  const d = emptyReviewSettings();
+  const x = (raw && typeof raw === "object" ? raw : {}) as Partial<StoreReviewSettings>;
+  const who = x.who === "anyone" || x.who === "customers" || x.who === "verified" ? x.who : d.who;
+  return {
+    enabled: x.enabled !== false,
+    who,
+    autoApprove: Boolean(x.autoApprove),
+    autoApproveHighOnly: Boolean(x.autoApproveHighOnly),
+    verifiedBadge: x.verifiedBadge !== false,
+  };
+}
 export type StoreFront = {
   banners: StoreBanner[]; interval: number;
   bar: { on: boolean; items: string[] };
@@ -68,6 +99,13 @@ export type StoreFront = {
   /** perItem: charge × quantity (default) instead of once per order. returns = customer return window after delivery. */
   shipping: { cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem: boolean; returns: { on: boolean; days: number } };
   closed: { on: boolean; message: string };
+  /**
+   * Guest checkout: when on, a shopper who isn't logged in can still place an order.
+   * Phone/email at checkout maps to an existing account or creates a silent one (no password yet).
+   */
+  guestCheckout: boolean;
+  /** Product-page buyer reviews (not home-page testimonials). */
+  reviews: StoreReviewSettings;
   pixels: { meta: string; ga: string };
   favicon: string | null;
   /** Floating WhatsApp button: on/off and an optional number different from the store contact. */
@@ -87,6 +125,8 @@ export const emptyFront = (): StoreFront => ({
   look: "sharp",
   shipping: { cod: 79, upi: 49, razorpay: 49, freeAbove: 1500, minOrder: 0, perItem: true, returns: { on: false, days: 7 } },
   closed: { on: false, message: "" },
+  guestCheckout: true,
+  reviews: emptyReviewSettings(),
   pixels: { meta: "", ga: "" },
   favicon: null,
   wa: { on: true, number: "" },
@@ -100,18 +140,8 @@ export type Store = {
   contact: StoreContact; pages: StorePages; payments: StorePayments; tax: StoreTax; testimonials: StoreTestimonials; storefront: StoreFront;
   plan: PlanKey; plan_expires_at: string | null; status: string; created_at: string;
 };
-export type Product = {
-  id: number; store_id: number; category_id: number | null; name: string; slug: string; description: string | null;
-  price: number; compare_price: number | null; sku: string | null; stock: number | null; images: string[];
-  options: { name: string; values: string[]; swatches?: Record<string, string> }[]; variants: { key: string; price: number | null; stock: number | null; sku?: string | null }[];
-  status: "active" | "draft"; featured: boolean; created_at: string;
-  gst_rate: number | null; hsn: string | null; low_stock: number | null;
-  ship_box: { w: number | null; l: number | null; b: number | null; h: number | null } | null;
-  /** Product ids the seller picked for "You may also like". */
-  related: number[];
-  /** S3 key of the product video (shown on the product page and as a play badge on cards). */
-  video: string | null;
-};
+export type { Product } from "@/lib/catalog-types";
+import type { Product } from "@/lib/catalog-types";
 export type Category = { id: number; store_id: number; parent_id: number | null; name: string; slug: string; sort: number };
 
 export const PAGE_KEYS = ["privacy", "terms", "refund", "shipping"] as const;
@@ -149,6 +179,8 @@ function hydrateFront(f: Partial<StoreFront>): StoreFront {
       };
     })(),
     closed: { on: Boolean(f.closed?.on), message: f.closed?.message ?? "" },
+    guestCheckout: f.guestCheckout !== false,
+    reviews: hydrateReviewSettings(f.reviews),
     pixels: { meta: f.pixels?.meta ?? "", ga: f.pixels?.ga ?? "" },
     favicon: typeof f.favicon === "string" ? f.favicon : null,
     wa: { on: f.wa?.on !== false, number: typeof f.wa?.number === "string" ? f.wa.number : "" },
@@ -232,15 +264,27 @@ export function hydrateStore(r: Record<string, unknown>): Store {
   };
 }
 export function hydrateProduct(r: Record<string, unknown>): Product {
+  const options = json<Product["options"]>(r.options, []);
+  const variants = json<Product["variants"]>(r.variants, []);
+  const rawType = String(r.product_type ?? "");
+  const product_type: Product["product_type"] =
+    rawType === "simple" || rawType === "variable" || rawType === "affiliate"
+      ? rawType
+      : options.length
+        ? "variable"
+        : "simple";
   return {
     ...(r as unknown as Product),
     price: Number(r.price), compare_price: r.compare_price == null ? null : Number(r.compare_price),
     stock: r.stock == null ? null : Number(r.stock),
-    images: json<string[]>(r.images, []), options: json(r.options, []), variants: json(r.variants, []),
+    images: json<string[]>(r.images, []), options, variants,
     featured: Boolean(Number(r.featured)), created_at: String(r.created_at),
     gst_rate: r.gst_rate == null ? null : Number(r.gst_rate), hsn: r.hsn == null ? null : String(r.hsn), ship_box: r.ship_box == null ? null : (typeof r.ship_box === "string" ? JSON.parse(r.ship_box) : r.ship_box) as Product["ship_box"], low_stock: r.low_stock == null ? null : Number(r.low_stock),
     related: json<unknown[]>(r.related, []).map(Number).filter((n) => Number.isInteger(n) && n > 0),
     video: r.video ? String(r.video) : null,
+    product_type,
+    affiliate_url: r.affiliate_url ? String(r.affiliate_url) : null,
+    size_chart: r.size_chart ? String(r.size_chart) : null,
   };
 }
 
@@ -314,7 +358,8 @@ export const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(
 
 /* ---------------- images ---------------- */
 /** Public URL for a catalog image (proxied to a signed S3 link so the bucket stays private). */
-export const imgUrl = (key: string | null | undefined) => (key ? `/api/catalog/img?k=${encodeURIComponent(key)}` : null);
+import { imgUrl as mediaUrl } from "@/lib/catalog-media";
+export const imgUrl = mediaUrl;
 export const catalogKey = (code: string, kind: string, ext = "webp") => `${CATALOG_DIR}/${code}/${kind}/${Date.now()}-${randomBytes(3).toString("hex")}.${ext}`;
 
 /* ---------------- secrets (merchant Razorpay key) ---------------- */

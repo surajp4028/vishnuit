@@ -3,7 +3,7 @@ import { query } from "./db";
 import { hydrateProduct, type Store } from "./catalog";
 
 type RawLine = { id?: unknown; variant?: unknown; qty?: unknown };
-export type PricedItem = { id: number; name: string; variant: string | null; price: number; qty: number; gst_rate: number | null; hsn: string | null; category_id?: number | null; on_sale?: boolean };
+export type PricedItem = { id: number; name: string; variant: string | null; price: number; qty: number; image: string | null; gst_rate: number | null; hsn: string | null; category_id?: number | null; on_sale?: boolean };
 
 /**
  * Turn a shopper's cart into lines priced from the DATABASE (never from the browser):
@@ -40,7 +40,18 @@ export async function priceCart(store: Pick<Store, "id">, raw: unknown): Promise
     }
     if (stock === 0) return { error: `${label} is out of stock — please remove it from your bag.`, status: 409 };
     if (stock != null && stock < l.qty) return { error: `Only ${stock} left of ${label}.`, status: 409 };
-    items.push({ id: p.id, name: p.name, variant, price, qty: l.qty, gst_rate: p.gst_rate, hsn: p.hsn, category_id: p.category_id, on_sale: p.compare_price != null && p.compare_price > price });
+    items.push({
+      id: p.id,
+      name: p.name,
+      variant,
+      price,
+      qty: l.qty,
+      image: p.images[0] ?? null, // snapshot for orders — survives product delete/archive
+      gst_rate: p.gst_rate,
+      hsn: p.hsn,
+      category_id: p.category_id,
+      on_sale: p.compare_price != null && p.compare_price > price,
+    });
   }
   const itemsTotal = Math.round(items.reduce((n, i) => n + i.price * i.qty, 0) * 100) / 100;
   return { items, itemsTotal };

@@ -7,12 +7,14 @@ import { cn } from "@/lib/utils";
 import { rupee, useCart } from "./cart";
 import { Lightbox } from "./lightbox";
 import { ProductVideo } from "./product-video";
+import { WishlistButton } from "./wishlist-button";
 import { hexFor, isColourOption, isLight } from "@/lib/colors";
 
 type P = {
   id: number; slug: string; name: string; price: number; compare_price: number | null; stock: number | null;
   options: { name: string; values: string[]; swatches?: Record<string, string> }[]; variants: { key: string; price: number | null; stock: number | null }[];
   gst_rate?: number | null; low_stock?: number | null;
+  product_type?: "simple" | "variable" | "affiliate"; affiliate_url?: string | null;
 };
 
 /**
@@ -66,7 +68,7 @@ export function ProductGallery({ images, name, badge, video }: { images: string[
   );
 }
 
-export function ProductBuy({ p, image, base, whatsapp, storeName }: { p: P; image: string | null; base: string; whatsapp: string; storeName: string }) {
+export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished }: { p: P; image: string | null; base: string; whatsapp: string; storeName: string; handle?: string; wished?: boolean }) {
   const router = useRouter();
   const { add } = useCart();
   const [sel, setSel] = useState<Record<string, string>>({});
@@ -118,6 +120,31 @@ export function ProductBuy({ p, image, base, whatsapp, storeName }: { p: P; imag
   }
   const addToBag = () => { const l = line(); if (l) { add(l); setAdded(true); setTimeout(() => setAdded(false), 1800); } };
   const buyNow = () => { const l = line(); if (l) { add(l); router.push(`${base}/cart`); } };
+
+  if (p.product_type === "affiliate" && p.affiliate_url) {
+    return (
+      <div>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <p className="font-display text-[1.75rem] font-extrabold tracking-tight">{rupee(price)}</p>
+          {off > 0 && <><p className="text-base text-muted">MRP <span className="line-through">{rupee(p.compare_price!)}</span></p><p className="text-base font-bold text-[#ff3f6c]">({off}% OFF)</p></>}
+        </div>
+        <p className="mt-0.5 text-xs font-medium text-muted">Sold via partner link</p>
+        <a href={p.affiliate_url} target="_blank" rel="noopener noreferrer" className="mt-7 flex items-center justify-center gap-2 rounded-2xl bg-foreground py-4 text-[13px] font-extrabold tracking-wide text-background uppercase transition active:scale-[.98]">
+          Buy on partner site
+        </a>
+        {handle && (
+          <div className="mt-3">
+            <WishlistButton handle={handle} productId={p.id} base={base} initialOn={!!wished} className="w-full" />
+          </div>
+        )}
+        {whatsapp && (
+          <a href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(`Hi ${storeName}, I have a question about: ${p.name}`)}`} target="_blank" rel="noopener noreferrer" className="mt-3 flex items-center justify-center gap-2 rounded-2xl border border-[#25D366]/40 bg-[#25D366]/[.06] py-3.5 text-[13px] font-bold text-[#128C7E]">
+            <FaWhatsapp className="size-5" /> Ask on WhatsApp
+          </a>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -184,6 +211,11 @@ export function ProductBuy({ p, image, base, whatsapp, storeName }: { p: P; imag
         </button>
         <button disabled={soldOut} onClick={buyNow} className="flex items-center justify-center gap-2 rounded-2xl bg-foreground py-4 text-[13px] font-extrabold tracking-wide text-background uppercase transition active:scale-[.98] disabled:opacity-40"><Zap className="size-4" /> Buy now</button>
       </div>
+      {handle && (
+        <div className="mt-3">
+          <WishlistButton handle={handle} productId={p.id} base={base} initialOn={!!wished} className="w-full" />
+        </div>
+      )}
       {whatsapp && (
         <a href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(`Hi ${storeName}, I want to order: ${p.name}${key ? ` (${key})` : ""} × ${qty}`)}`} target="_blank" rel="noopener noreferrer" className="mt-3 flex items-center justify-center gap-2 rounded-2xl border border-[#25D366]/40 bg-[#25D366]/[.06] py-3.5 text-[13px] font-bold text-[#128C7E]">
           <FaWhatsapp className="size-5" /> Order or ask on WhatsApp

@@ -11,8 +11,9 @@ type Variant = { key: string; price: number | null; stock: number | null; sku?: 
 export type P = {
   id: number; category_id: number | null; name: string; slug: string; description: string | null; price: number; compare_price: number | null;
   sku: string | null; stock: number | null; images: string[]; options: { name: string; values: string[]; swatches?: Record<string, string> }[];
-  variants: Variant[]; status: "active" | "draft"; featured: boolean;
+  variants: Variant[]; status: "active" | "draft" | "archived"; featured: boolean;
   gst_rate?: number | null; hsn?: string | null; low_stock?: number | null; ship_box?: { w: number | null; l: number | null; b: number | null; h: number | null } | null; related?: number[]; video?: string | null;
+  product_type?: "simple" | "variable" | "affiliate"; affiliate_url?: string | null; size_chart?: string | null;
 };
 export type C = { id: number; name: string; slug: string; parent_id?: number | null; sort?: number };
 
@@ -37,7 +38,7 @@ const stockLabel = (s: ReturnType<typeof stockInfo>) => (s.state === "untracked"
 export function ProductsPanel({ products, setProducts, categories, setCategories, limit, handle, attributes: initialAttrs }: { products: P[]; setProducts: (p: P[]) => void; categories: C[]; setCategories: (c: C[]) => void; limit: number | null; handle: string; attributes: Attr[] }) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<number | "all">("all");
-  const [show, setShow] = useState<"all" | "active" | "draft" | "low" | "out">("all");
+  const [show, setShow] = useState<"all" | "active" | "draft" | "archived" | "low" | "out">("all");
   const [sort, setSort] = useState<"new" | "name" | "price" | "stock">("new");
   const [edit, setEdit] = useState<P | "new" | null>(null);
   const [dupFrom, setDupFrom] = useState<P | null>(null);
@@ -45,14 +46,21 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
   const catName = useMemo(() => Object.fromEntries(flattenTree(categories.map((c) => ({ ...c, parent_id: c.parent_id ?? null, sort: Number(c.sort ?? 0) }))).map((c) => [c.id, c.label])), [categories]);
   const counts = useMemo(() => {
     const s = products.map(stockInfo);
-    return { all: products.length, active: products.filter((p) => p.status === "active").length, draft: products.filter((p) => p.status === "draft").length, low: s.filter((x) => x.state === "low").length, out: s.filter((x) => x.state === "out").length };
+    return {
+      all: products.filter((p) => p.status !== "archived").length,
+      active: products.filter((p) => p.status === "active").length,
+      draft: products.filter((p) => p.status === "draft").length,
+      archived: products.filter((p) => p.status === "archived").length,
+      low: s.filter((x, i) => products[i]?.status !== "archived" && x.state === "low").length,
+      out: s.filter((x, i) => products[i]?.status !== "archived" && x.state === "out").length,
+    };
   }, [products]);
   const list = useMemo(() => {
     const ql = q.toLowerCase();
     const out = products.filter((p) => {
       const s = stockInfo(p);
       return (cat === "all" || p.category_id === cat) &&
-        (show === "all" || (show === "active" || show === "draft" ? p.status === show : s.state === show)) &&
+        (show === "all" ? p.status !== "archived" : show === "active" || show === "draft" || show === "archived" ? p.status === show : p.status !== "archived" && s.state === show) &&
         (!ql || p.name.toLowerCase().includes(ql) || (p.sku ?? "").toLowerCase().includes(ql) || p.variants.some((v) => (v.sku ?? "").toLowerCase().includes(ql)));
     });
     if (sort === "name") out.sort((a, b) => a.name.localeCompare(b.name));
@@ -90,10 +98,16 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
     </div>
   );
   const LiveToggle = ({ p }: { p: P }) => (
+    p.status === "archived" ? (
+      <button onClick={() => quick(p, { status: "draft" })} title="Archived (had orders) — tap to restore as draft" className="flex items-center gap-2 text-xs font-semibold text-amber-700">
+        <span className="rounded-full bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold">Archived</span>
+      </button>
+    ) : (
     <button onClick={() => quick(p, { status: p.status === "active" ? "draft" : "active" })} title={p.status === "active" ? "Live — tap to hide" : "Hidden — tap to publish"} className="flex items-center gap-2 text-xs font-semibold">
       <span className={cn("relative h-5 w-9 rounded-full transition", p.status === "active" ? "bg-emerald-500" : "bg-foreground/15")}><span className={cn("absolute top-0.5 size-4 rounded-full bg-white shadow transition-all", p.status === "active" ? "left-[18px]" : "left-0.5")} /></span>
       <span className={p.status === "active" ? "text-emerald-600" : "text-muted"}>{p.status === "active" ? "Live" : "Draft"}</span>
     </button>
+    )
   );
 
   return (
@@ -116,7 +130,7 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
         </div>
       </div>
       <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
-        {([["all", "All"], ["active", "Live"], ["draft", "Draft"], ["low", "Low stock"], ["out", "Out of stock"]] as const).map(([k, l]) => (
+        {([["all", "All"], ["active", "Live"], ["draft", "Draft"], ["archived", "Archived"], ["low", "Low stock"], ["out", "Out of stock"]] as const).map(([k, l]) => (
           <button key={k} onClick={() => setShow(k)} className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] font-semibold", show === k ? "border-foreground bg-foreground text-background" : "border-border bg-card text-muted")}>
             {(k === "low" || k === "out") && counts[k] > 0 && <AlertTriangle className={cn("size-3.5", show === k ? "" : k === "out" ? "text-red-500" : "text-amber-500")} />}
             {l} <span className={show === k ? "opacity-70" : "opacity-60"}>{counts[k]}</span>
@@ -215,7 +229,12 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
           all={products}
           onClose={() => { setEdit(null); setDupFrom(null); }}
           onSaved={onSaved}
-          onDeleted={(id) => { setProducts(products.filter((x) => x.id !== id)); setEdit(null); }}
+          onDeleted={(id, archived) => {
+            setProducts(archived
+              ? products.map((x) => (x.id === id ? { ...x, status: "archived" as const, featured: false } : x))
+              : products.filter((x) => x.id !== id));
+            setEdit(null);
+          }}
         />
       )}
     </div>
@@ -224,8 +243,10 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
 
 type Opt = { name: string; values: string[]; swatches: Record<string, string> };
 
-function ProductEditor({ initial, copyFrom, categories, setCategories, attributes, all, onClose, onSaved, onDeleted }: { initial: P | null; copyFrom: P | null; categories: C[]; setCategories: (c: C[]) => void; attributes: Attr[]; all: P[]; onClose: () => void; onSaved: (p: P) => void; onDeleted: (id: number) => void }) {
+function ProductEditor({ initial, copyFrom, categories, setCategories, attributes, all, onClose, onSaved, onDeleted }: { initial: P | null; copyFrom: P | null; categories: C[]; setCategories: (c: C[]) => void; attributes: Attr[]; all: P[]; onClose: () => void; onSaved: (p: P) => void; onDeleted: (id: number, archived?: boolean) => void }) {
   const src = initial ?? copyFrom;
+  const inferredType = (src?.product_type as "simple" | "variable" | "affiliate" | undefined)
+    ?? ((src?.options?.length ?? 0) > 0 ? "variable" : "simple");
   const [f, setF] = useState(() => ({
     name: initial ? initial.name : copyFrom ? `${copyFrom.name} (copy)` : "",
     price: src ? String(src.price) : "", compare_price: src?.compare_price ? String(src.compare_price) : "",
@@ -238,6 +259,9 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
     related: (src?.related ?? []) as number[],
     video: (src?.video ?? null) as string | null,
     variants: (src?.variants ?? []).map((v) => ({ ...v, sku: initial ? v.sku ?? null : null })) as Variant[],
+    product_type: inferredType as "simple" | "variable" | "affiliate",
+    affiliate_url: src?.affiliate_url ?? "",
+    size_chart: src?.size_chart ?? "",
   }));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -247,14 +271,20 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
   const [bulkStock, setBulkStock] = useState("");
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((s) => ({ ...s, [k]: v }));
 
-  const opts = f.options.map((o) => ({ name: o.name.trim(), values: o.values, ...(isColourOption(o.name) ? { swatches: o.swatches } : {}) })).filter((o) => o.name && o.values.length);
+  const isVariable = f.product_type === "variable";
+  const isAffiliate = f.product_type === "affiliate";
+  const opts = isVariable
+    ? f.options.map((o) => ({ name: o.name.trim(), values: o.values, ...(isColourOption(o.name) ? { swatches: o.swatches } : {}) })).filter((o) => o.name && o.values.length)
+    : [];
   const keys = cartesian(opts);
   const variants = keys.map((k) => f.variants.find((v) => v.key === k) ?? { key: k, price: null, stock: null, sku: null });
   const setVariant = (key: string, patch: Partial<Variant>) => set("variants", [...variants.filter((x) => x.key !== key), { ...variants.find((x) => x.key === key)!, ...patch }]);
   const tree = flattenTree(categories.map((c) => ({ ...c, parent_id: c.parent_id ?? null, sort: Number(c.sort ?? 0) })));
   const tops = tree.filter((c) => c.depth === 0);
   const unusedAttrs = attributes.filter((a) => !f.options.some((o) => o.name.trim().toLowerCase() === a.name.toLowerCase()));
-  const totalStock = variants.length ? (variants.some((v) => v.stock != null) ? variants.reduce((n, v) => n + (v.stock ?? 0), 0) : null) : f.stock === "" ? null : Number(f.stock);
+  const totalStock = isVariable
+    ? (variants.length ? (variants.some((v) => v.stock != null) ? variants.reduce((n, v) => n + (v.stock ?? 0), 0) : null) : null)
+    : f.stock === "" ? null : Number(f.stock);
 
   async function addCategory() {
     if (newCat.trim().length < 2) return;
@@ -272,9 +302,13 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
   async function remove(withImages: boolean) {
     if (!initial) return;
     setBusy(true); setAskDelete(false);
-    const r = await api<{ warning?: string }>(`/api/store/products/${initial.id}${withImages ? "?images=1" : ""}`, "DELETE");
+    const r = await api<{ warning?: string; archived?: boolean; message?: string }>(`/api/store/products/${initial.id}${withImages ? "?images=1" : ""}`, "DELETE");
     setBusy(false);
-    if (r.ok) { if (r.data.warning) alert(r.data.warning); onDeleted(initial.id); } else setErr(r.data.error || "Could not delete");
+    if (r.ok) {
+      if (r.data.message) alert(r.data.message);
+      else if (r.data.warning) alert(r.data.warning);
+      onDeleted(initial.id, !!r.data.archived);
+    } else setErr(r.data.error || "Could not delete");
   }
   const section = "space-y-4 rounded-[1.4rem] border border-border p-4 sm:p-5";
   const h = (t: string, sub?: string) => <div><p className="font-display text-[15px] font-bold">{t}</p>{sub && <p className="text-xs text-muted">{sub}</p>}</div>;
@@ -292,7 +326,7 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
           <div className="fixed inset-0 z-[90] grid place-items-center bg-black/50 p-4" onClick={() => setAskDelete(false)}>
             <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-3xl bg-background p-6 shadow-2xl">
               <p className="font-display text-lg font-bold">Delete “{initial.name}”?</p>
-              <p className="mt-1 text-sm text-muted">This can&apos;t be undone. Past orders keep their details.</p>
+              <p className="mt-1 text-sm text-muted">Orders are never deleted. If this product is on any order, it is archived instead so those snapshots stay intact.</p>
               <div className="mt-5 grid gap-2">
                 <button onClick={() => remove(false)} className="rounded-2xl border border-border px-4 py-3 text-left text-sm hover:border-foreground/40"><b className="block">Delete product only</b><span className="text-xs text-muted">Photos stay in your media library.</span></button>
                 <button onClick={() => remove(true)} className="rounded-2xl border border-red-500/40 bg-red-500/[.04] px-4 py-3 text-left text-sm text-red-600 hover:bg-red-500/10"><b className="block">Delete product + its photos</b><span className="text-xs opacity-80">Also removes {initial.images.length} photo{initial.images.length === 1 ? "" : "s"} from storage.</span></button>
@@ -310,13 +344,44 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
           </div>
 
           <div className={section}>
+            {h("Product type", "Simple = one SKU. Variable = sizes/colours. Affiliate = external buy link (no cart).")}
+            <div className="grid grid-cols-3 gap-2">
+              {([
+                ["simple", "Simple"],
+                ["variable", "Variable"],
+                ["affiliate", "Affiliate"],
+              ] as const).map(([id, lab]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => set("product_type", id)}
+                  className={cn(
+                    "rounded-2xl border px-3 py-3 text-center text-[13px] font-bold transition",
+                    f.product_type === id ? "border-foreground bg-foreground text-background" : "border-border text-muted hover:border-foreground/30 hover:text-foreground",
+                  )}
+                >
+                  {lab}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={section}>
             {h("Basics")}
             <Field label="Product name"><input value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Cotton Kurta Set" className={input} /></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Price (₹)"><input value={f.price} onChange={(e) => set("price", e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="999" className={input} /></Field>
               <Field label="MRP (₹)" hint="Shown struck-through"><input value={f.compare_price} onChange={(e) => set("compare_price", e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="1499" className={input} /></Field>
             </div>
+            {isAffiliate && (
+              <Field label="Affiliate / buy link" hint="Shoppers leave your store and buy on this URL">
+                <input value={f.affiliate_url} onChange={(e) => set("affiliate_url", e.target.value)} placeholder="https://…" className={input} />
+              </Field>
+            )}
             <Field label="Description"><textarea value={f.description} onChange={(e) => set("description", e.target.value)} rows={4} placeholder="Fabric, fit, care, what's included…" className={cn(input, "resize-y")} /></Field>
+            <Field label="Size chart (optional)" hint="Shown on the product page. Plain text is fine — one size per line.">
+              <textarea value={f.size_chart} onChange={(e) => set("size_chart", e.target.value)} rows={4} placeholder={"S — Bust 34\" / Waist 28\"\nM — Bust 36\" / Waist 30\"\nL — Bust 38\" / Waist 32\""} className={cn(input, "resize-y font-mono text-[13px]")} />
+            </Field>
           </div>
 
           <div className={section}>
@@ -344,7 +409,7 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
             </div>
           </div>
 
-          <div className={section}>
+          {isVariable && <div className={section}>
             {h("Options & variants", "Sizes, colours… each combination gets its own price, stock and SKU.")}
             {f.options.map((o, i) => {
               const lib = attributes.find((a) => a.name.toLowerCase() === o.name.trim().toLowerCase());
@@ -393,19 +458,19 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
                 ))}
               </div>
             )}
-          </div>
+          </div>}
 
-          <div className={section}>
-            {h("Inventory", variants.length ? "Stock is set per variant above." : "Leave stock empty if you don't track it.")}
+          {!isAffiliate && <div className={section}>
+            {h("Inventory", isVariable && variants.length ? "Stock is set per variant above." : "Leave stock empty if you don't track it.")}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {!variants.length && <Field label="Stock"><input value={f.stock} onChange={(e) => set("stock", e.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="∞" className={input} /></Field>}
-              <Field label={variants.length ? "Product SKU (optional)" : "SKU (optional)"}><input value={f.sku} onChange={(e) => set("sku", e.target.value)} className={input} /></Field>
+              {!(isVariable && variants.length) && <Field label="Stock"><input value={f.stock} onChange={(e) => set("stock", e.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="∞" className={input} /></Field>}
+              <Field label={isVariable && variants.length ? "Product SKU (optional)" : "SKU (optional)"}><input value={f.sku} onChange={(e) => set("sku", e.target.value)} className={input} /></Field>
               <Field label="Low stock alert at" hint="Shows “Only X left” and a low-stock badge"><input value={f.low_stock} onChange={(e) => set("low_stock", e.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="5" className={input} /></Field>
             </div>
             {totalStock != null && <p className={cn("rounded-xl px-3 py-2 text-xs font-semibold", totalStock === 0 ? "bg-red-500/10 text-red-600" : totalStock <= (Number(f.low_stock) || 5) ? "bg-amber-500/10 text-amber-700" : "bg-emerald-500/10 text-emerald-700")}>{totalStock === 0 ? "Out of stock" : `${totalStock} units in stock${totalStock <= (Number(f.low_stock) || 5) ? " — running low" : ""}`}</p>}
-          </div>
+          </div>}
 
-          <div className={section}>
+          {!isAffiliate && <div className={section}>
             {h("Shipping (optional)", "Packed weight and box size, used when you push orders to Shiprocket. Leave empty to use your default package from Seller → Shiprocket.")}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {([["weight", "Weight (kg)", "0.3"], ["length", "Length (cm)", "25"], ["width", "Width (cm)", "20"], ["height", "Height (cm)", "3"]] as const).map(([k, l, ph]) => (
@@ -413,7 +478,7 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
               ))}
             </div>
             <p className="text-xs text-muted">Weigh it packed (with the poly bag/box). Couriers charge on the higher of actual weight and volume weight (L×W×H ÷ 5000).</p>
-          </div>
+          </div>}
 
           <div className={section}>
             {h("Tax")}

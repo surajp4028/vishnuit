@@ -8,8 +8,12 @@ import { HIGHLIGHT_ICON_MAP } from "@/components/catalog/highlight-icons";
 import { ProductBuy, ProductGallery } from "@/components/catalog/product-buy";
 import { StickyColumn } from "@/components/catalog/sticky-column";
 import { ProductCard } from "@/components/catalog/product-card";
+import { ProductReviews } from "@/components/catalog/product-reviews";
 import { RelatedCarousel } from "@/components/catalog/related-carousel";
 import type { Product } from "@/lib/server/catalog";
+import { getUser } from "@/lib/server/users";
+import { isWished } from "@/lib/server/wishlist";
+import { listApprovedReviews } from "@/lib/server/product-reviews";
 
 export const revalidate = 120;
 
@@ -55,7 +59,13 @@ export default async function ProductPage({ params }: { params: Promise<{ handle
   const { s, p } = d;
   const base = storeBase(handle, s.handle);
   const images = p.images.map((k) => imgUrl(k)!);
-  const [cats, related] = await Promise.all([getStoreCategories(s.id), relatedFor(s.id, p)]);
+  const user = await getUser();
+  const [cats, related, reviewData, wished] = await Promise.all([
+    getStoreCategories(s.id),
+    relatedFor(s.id, p),
+    listApprovedReviews(s.id, p.id),
+    user ? isWished(s.id, user.id, p.id) : Promise.resolve(false),
+  ]);
   const cat = cats.find((c) => c.id === p.category_id);
   const parentCat = cat?.parent_id ? cats.find((c) => c.id === cat.parent_id) : undefined;
   const off = p.compare_price && p.compare_price > p.price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
@@ -84,8 +94,9 @@ export default async function ProductPage({ params }: { params: Promise<{ handle
             <p className="mt-1 text-sm text-muted">by <span className="font-semibold text-foreground">{s.name}</span></p>
             <div className="mt-5 border-t border-border pt-5">
               <ProductBuy
-                p={{ id: p.id, slug: p.slug, name: p.name, price: p.price, compare_price: p.compare_price, stock: p.stock, options: p.options, variants: p.variants, gst_rate: p.gst_rate, low_stock: p.low_stock }}
+                p={{ id: p.id, slug: p.slug, name: p.name, price: p.price, compare_price: p.compare_price, stock: p.stock, options: p.options, variants: p.variants, gst_rate: p.gst_rate, low_stock: p.low_stock, product_type: p.product_type, affiliate_url: p.affiliate_url }}
                 image={images[0] ?? null} base={base} whatsapp={s.contact.whatsapp ?? ""} storeName={s.name}
+                handle={s.handle} wished={wished}
               />
             </div>
             {perks.length > 0 && (
@@ -100,6 +111,12 @@ export default async function ProductPage({ params }: { params: Promise<{ handle
                 <details open className={acc}>
                   <summary className={sum}>Product details<ChevronDown className="size-4 transition group-open:rotate-180" /></summary>
                   <p className="pb-6 text-[15px] leading-relaxed whitespace-pre-line text-foreground/80">{p.description}</p>
+                </details>
+              )}
+              {p.size_chart && (
+                <details className={acc}>
+                  <summary className={sum}>Size chart<ChevronDown className="size-4 transition group-open:rotate-180" /></summary>
+                  <p className="pb-6 font-mono text-[13px] leading-relaxed whitespace-pre-line text-foreground/80">{p.size_chart}</p>
                 </details>
               )}
               {p.sku && (
@@ -124,10 +141,18 @@ export default async function ProductPage({ params }: { params: Promise<{ handle
           </StickyColumn>
         </div>
       </section>
+      <section className="mx-auto max-w-7xl px-3 sm:px-6">
+        <ProductReviews
+          handle={s.handle}
+          productId={p.id}
+          base={base}
+          initial={{ reviews: reviewData.reviews, avg: reviewData.avg, count: reviewData.count }}
+        />
+      </section>
       {related.length > 0 && (
         <section className="mx-auto mt-16 max-w-7xl px-3 sm:mt-24 sm:px-6">
           <div className="flex items-end justify-between"><div><p className="text-[11px] font-bold tracking-[4px] text-muted">MORE TO LOVE</p><h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">You may also like</h2></div><Link href={cat ? `${base}/shop?c=${cat.slug}` : `${base}/shop`} className="text-[13px] font-semibold text-muted hover:text-foreground">View all</Link></div>
-          <RelatedCarousel>{related.map((r) => <ProductCard key={r.id} p={r} base={base} />)}</RelatedCarousel>
+          <RelatedCarousel>{related.map((r) => <ProductCard key={r.id} p={r} base={base} handle={s.handle} />)}</RelatedCarousel>
         </section>
       )}
     </>

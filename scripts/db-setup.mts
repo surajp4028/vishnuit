@@ -86,6 +86,48 @@ for (const sql of [
   "ALTER TABLE store_orders ADD INDEX idx_ship_awb (ship_awb)",
   // Optional shipping weight (kg) and box size (cm) per product, for Shiprocket.
   "ALTER TABLE store_products ADD COLUMN ship_box JSON NULL AFTER hsn",
+  // Saved delivery address for My Account (WooCommerce-style Addresses tab).
+  "ALTER TABLE users ADD COLUMN address JSON NULL AFTER company",
+  // Wishlist + verified buyer product reviews.
+  `CREATE TABLE IF NOT EXISTS store_wishlists (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    store_id INT NOT NULL,
+    customer_id INT NOT NULL,
+    product_id INT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_wish (store_id, customer_id, product_id),
+    INDEX (customer_id, store_id),
+    INDEX (product_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS store_product_reviews (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    store_id INT NOT NULL,
+    product_id INT NOT NULL,
+    customer_id INT NULL,
+    guest_name VARCHAR(80) NULL,
+    guest_email VARCHAR(190) NULL,
+    order_id INT NULL,
+    rating TINYINT NOT NULL,
+    title VARCHAR(120) NULL,
+    body VARCHAR(2000) NOT NULL,
+    status VARCHAR(12) NOT NULL DEFAULT 'pending',
+    verified TINYINT(1) NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_buyer_product (store_id, product_id, customer_id),
+    INDEX (store_id, product_id, status),
+    INDEX (store_id, status, created_at),
+    INDEX (store_id, product_id, guest_email)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  "ALTER TABLE store_product_reviews MODIFY customer_id INT NULL",
+  "ALTER TABLE store_product_reviews ADD COLUMN guest_name VARCHAR(80) NULL AFTER customer_id",
+  "ALTER TABLE store_product_reviews ADD COLUMN guest_email VARCHAR(190) NULL AFTER guest_name",
+  "ALTER TABLE store_product_reviews ADD COLUMN verified TINYINT(1) NOT NULL DEFAULT 0 AFTER status",
+  "ALTER TABLE store_product_reviews ADD INDEX idx_guest_email (store_id, product_id, guest_email)",
+  // Product types: simple / variable / affiliate + optional size chart.
+  "ALTER TABLE store_products ADD COLUMN product_type VARCHAR(20) NOT NULL DEFAULT 'simple' AFTER status",
+  "ALTER TABLE store_products ADD COLUMN affiliate_url VARCHAR(500) NULL AFTER product_type",
+  "ALTER TABLE store_products ADD COLUMN size_chart TEXT NULL AFTER affiliate_url",
 ]) {
   try { await conn.query(sql); console.log("✓ migrated:", sql.slice(0, 60)); }
   catch (e) { if (!["ER_DUP_FIELDNAME", "ER_DUP_KEYNAME"].includes((e as { code?: string }).code ?? "")) throw e; }

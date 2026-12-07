@@ -1,0 +1,33 @@
+/** Shared catalog types safe for client + server (no DB / server-only). */
+
+export type ProductType = "simple" | "variable" | "affiliate";
+
+export type Product = {
+  id: number;
+  store_id: number;
+  category_id: number | null;
+  name: string;
+  slug: string;
+  description: string | null;
+  price: number;
+  compare_price: number | null;
+  sku: string | null;
+  stock: number | null;
+  images: string[];
+  options: { name: string; values: string[]; swatches?: Record<string, string> }[];
+  variants: { key: string; price: number | null; stock: number | null; sku?: string | null }[];
+  status: "active" | "draft" | "archived";
+  featured: boolean;
+  created_at: string;
+  gst_rate: number | null;
+  hsn: string | null;
+  low_stock: number | null;
+  ship_box: { w: number | null; l: number | null; b: number | null; h: number | null } | null;
+  related: number[];
+  video: string | null;
+  /** simple = single SKU; variable = options/variants; affiliate = external buy link. */
+  product_type: ProductType;
+  affiliate_url: string | null;
+  /** Free-text / markdown size chart shown on the product page. */
+  size_chart: string | null;
+};

@@ -162,6 +162,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash VARCHAR(255) NULL,
   avatar_key VARCHAR(400) NULL,
   company VARCHAR(190) NULL,
+  address JSON NULL,
   source VARCHAR(30) NOT NULL DEFAULT 'signup',
   status VARCHAR(20) NOT NULL DEFAULT 'active',
   session_ver INT NOT NULL DEFAULT 1,
@@ -252,7 +253,7 @@ CREATE TABLE IF NOT EXISTS store_orders (
   pay_method VARCHAR(12) NOT NULL,
   utr VARCHAR(40) NULL,
   pay_status VARCHAR(12) NOT NULL DEFAULT 'pending',
-  status VARCHAR(12) NOT NULL DEFAULT 'new',
+  status VARCHAR(20) NOT NULL DEFAULT 'new',
   note TEXT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX (store_id, created_at), INDEX (customer_id)
@@ -317,4 +318,38 @@ CREATE TABLE IF NOT EXISTS store_coupons (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uniq_store_code (store_id, code),
   KEY idx_store (store_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Shopper wishlist (per store).
+CREATE TABLE IF NOT EXISTS store_wishlists (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  store_id INT NOT NULL,
+  customer_id INT NOT NULL,
+  product_id INT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_wish (store_id, customer_id, product_id),
+  INDEX (customer_id, store_id),
+  INDEX (product_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Verified buyer product reviews (seller-moderated).
+CREATE TABLE IF NOT EXISTS store_product_reviews (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  store_id INT NOT NULL,
+  product_id INT NOT NULL,
+  customer_id INT NULL,
+  guest_name VARCHAR(80) NULL,
+  guest_email VARCHAR(190) NULL,
+  order_id INT NULL,
+  rating TINYINT NOT NULL,
+  title VARCHAR(120) NULL,
+  body VARCHAR(2000) NOT NULL,
+  status VARCHAR(12) NOT NULL DEFAULT 'pending',
+  verified TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_buyer_product (store_id, product_id, customer_id),
+  INDEX (store_id, product_id, status),
+  INDEX (store_id, status, created_at),
+  INDEX (store_id, product_id, guest_email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
