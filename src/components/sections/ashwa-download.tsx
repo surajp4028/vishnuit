@@ -41,21 +41,21 @@ export async function AshwaDownload() {
           <Reveal>
             <div className="relative">
               <LaptopFrame src="/ashwa/storefront.webp" alt="Ashwa storefront on desktop" className="w-full" />
-              <PhoneFrame src="/ashwa/seller-mobile.webp" alt="Ashwa seller on phone" className="absolute -bottom-4 -left-2 w-[26%] drop-shadow-[0_25px_35px_rgba(15,23,42,.4)] sm:left-0 sm:w-[22%]" />
+              <PhoneFrame src="/ashwa/seller-mobile.webp" alt="Ashwa seller orders on phone" className="absolute -bottom-4 -left-2 w-[26%] drop-shadow-[0_25px_35px_rgba(15,23,42,.4)] sm:left-0 sm:w-[22%]" />
             </div>
             <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted">
-              <span className="inline-flex items-center gap-1.5"><Store className="size-3.5 text-accent" /> Storefront</span>
-              <span className="inline-flex items-center gap-1.5"><LayoutDashboard className="size-3.5 text-accent" /> Seller desk</span>
+              <span className="inline-flex items-center gap-1.5"><Store className="size-3.5 text-accent" /> Live storefront</span>
+              <span className="inline-flex items-center gap-1.5"><LayoutDashboard className="size-3.5 text-accent" /> Seller on phone</span>
             </div>
           </Reveal>
           <Reveal delay={0.08}>
             <div className="overflow-hidden rounded-[1.5rem] border border-border bg-card shadow-[0_30px_80px_-40px_rgba(15,23,42,.45)]">
               <div className="flex items-center gap-1.5 border-b border-border bg-foreground/[.03] px-4 py-2.5">
                 <span className="size-2.5 rounded-full bg-red-400/80" /><span className="size-2.5 rounded-full bg-amber-400/80" /><span className="size-2.5 rounded-full bg-emerald-400/80" />
-                <span className="ml-2 truncate text-[11px] font-medium text-muted">seller / tools.php — updates</span>
+                <span className="ml-2 truncate text-[11px] font-medium text-muted">seller / tools.php — live</span>
               </div>
               <div className="relative aspect-[5/4] bg-background">
-                <Image src="/ashwa/tools-update.jpg" alt="Ashwa Seller Tools with update available" fill sizes="(min-width:1024px) 420px, 90vw" className="object-cover object-top" />
+                <Image src="/ashwa/tools-update.jpg" alt="Ashwa Seller Tools — live health and updates" fill sizes="(min-width:1024px) 420px, 90vw" className="object-cover object-top" />
               </div>
             </div>
             <p className="mt-4 text-sm text-muted"><RefreshCw className="mr-1.5 inline size-3.5 text-accent" />One-click update with backup — photos and settings stay put.</p>
