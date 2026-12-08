@@ -5,14 +5,19 @@ import { redirect } from "next/navigation";
 import { exec, queryOne } from "./db";
 import { currentSite } from "./hosts";
 
+export type UserAddress = { line1?: string; landmark?: string; city?: string; state?: string; pincode?: string };
+/** Saved My Account addresses — Woo-style billing + shipping (one JSON column). */
+export type UserAddresses = { billing: UserAddress; shipping: UserAddress };
 export type User = {
   id: number; uid: string; name: string; email: string | null; phone: string | null;
-  password_hash: string | null; avatar_key: string | null; company: string | null; session_ver: number; created_at: string;
+  password_hash: string | null; avatar_key: string | null; company: string | null; address?: UserAddress | UserAddresses | string | null;
+  session_ver: number; created_at: string;
   google_sub?: string | null;
 };
 
 const COOKIE = "vit_user";
-const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+const MAX_AGE = 60 * 60 * 24 * 30; // 30 days when "Remember me"
+const SESSION_AGE = 60 * 60 * 24; // 1 day without "Remember me"
 const IMP_AGE = 60 * 60 * 2; // admin "login as store": 2 hours
 
 function secret() {
@@ -90,9 +95,10 @@ export async function findOrCreateUser(input: { name?: string; email?: string | 
  * A cookie issued on a seller's domain is useless anywhere else — so a seller who controls their
  * domain's DNS can't take a shopper's login and use it on vishnuit.co.in or another store.
  */
-export async function startSession(u: Pick<User, "id" | "session_ver">, opts?: { asAdmin?: number }) {
+export async function startSession(u: Pick<User, "id" | "session_ver">, opts?: { asAdmin?: number; remember?: boolean }) {
   // Admin "login as store": short session, marked with the admin's id, and the seller's last_login is left alone.
-  const age = opts?.asAdmin ? IMP_AGE : MAX_AGE;
+  // "Remember me" keeps the shopper signed in for 30 days; otherwise the cookie lasts 1 day.
+  const age = opts?.asAdmin ? IMP_AGE : opts?.remember === false ? SESSION_AGE : MAX_AGE;
   const payload = Buffer.from(JSON.stringify({ i: u.id, v: u.session_ver, x: Date.now() + age * 1000, h: await currentSite(), ...(opts?.asAdmin ? { a: opts.asAdmin } : {}) })).toString("base64url");
   (await cookies()).set(COOKIE, `${payload}.${sign(payload)}`, {
     httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: age,
@@ -140,9 +146,49 @@ export async function requireUser(next = "/account") {
   return u;
 }
 
+function cleanAddr(a: Record<string, unknown> | null | undefined): UserAddress {
+  if (!a || typeof a !== "object") return {};
+  return {
+    line1: String(a.line1 ?? "").slice(0, 190),
+    landmark: String(a.landmark ?? "").slice(0, 120),
+    city: String(a.city ?? "").slice(0, 80),
+    state: String(a.state ?? "").slice(0, 4),
+    pincode: String(a.pincode ?? "").replace(/\D/g, "").slice(0, 6),
+  };
+}
+
+/** Flat address (legacy) → single card shape. */
+export function parseUserAddress(v: unknown): UserAddress {
+  if (v == null || v === "") return {};
+  try {
+    const a = typeof v === "string" ? JSON.parse(v) as Record<string, unknown> : (v as Record<string, unknown>);
+    if (a.billing || a.shipping) return cleanAddr((a.shipping || a.billing) as Record<string, unknown>);
+    return cleanAddr(a);
+  } catch {
+    return {};
+  }
+}
+
+/** Woo-style billing + shipping from users.address JSON (legacy flat copies to both). */
+export function parseUserAddresses(v: unknown): UserAddresses {
+  if (v == null || v === "") return { billing: {}, shipping: {} };
+  try {
+    const a = typeof v === "string" ? JSON.parse(v) as Record<string, unknown> : (v as Record<string, unknown>);
+    if (a.billing || a.shipping) {
+      return { billing: cleanAddr(a.billing as Record<string, unknown>), shipping: cleanAddr(a.shipping as Record<string, unknown>) };
+    }
+    const flat = cleanAddr(a);
+    return { billing: { ...flat }, shipping: { ...flat } };
+  } catch {
+    return { billing: {}, shipping: {} };
+  }
+}
+
 /** Safe shape for the browser. */
 export const publicUser = (u: User) => ({
   uid: u.uid, name: u.name, email: u.email, phone: u.phone, company: u.company,
+  address: parseUserAddress(u.address),
+  addresses: parseUserAddresses(u.address),
   avatar: u.avatar_key ? `/api/account/avatar/${u.uid}?v=${encodeURIComponent(u.avatar_key.split("/").pop() ?? "")}` : null,
   hasPassword: Boolean(u.password_hash),
   google: Boolean(u.google_sub),

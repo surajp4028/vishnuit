@@ -76,6 +76,7 @@ export function StoreFooter({ store, base, logo, categories = [] }: { store: Sto
             <ul className="mt-5 space-y-3">
               <li><Link href={`${base}/about`} className={linkCls}>Our story</Link></li>
               <li><Link href={`${base}/contact`} className={linkCls}>Contact us</Link></li>
+              <li><Link href={`${base}/track`} className={linkCls}>Track order</Link></li>
               <li><Link href={`${base}/cart`} className={linkCls}>Your bag</Link></li>
               {policies.map((k) => <li key={k}><Link href={`${base}/policy/${k}`} className={linkCls}>{PAGE_TITLES[k]}</Link></li>)}
             </ul>

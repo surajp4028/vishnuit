@@ -8,3 +8,6 @@ next-env.d.ts
 .DS_Store
 public/uploads
 brand-kit/
+
+# Standalone PHP store — never commit
+Ashwa/

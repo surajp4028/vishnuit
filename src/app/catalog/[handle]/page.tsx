@@ -233,7 +233,7 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
         <section className="mx-auto mt-12 max-w-7xl sm:mt-16 sm:px-6">
           <div className="flex items-end justify-between px-3 sm:px-0"><div><p className="text-[11px] font-bold tracking-[4px] text-muted">MOST LOVED</p><h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">Bestsellers</h2></div><Link href={`${base}/shop`} className="text-[13px] font-semibold text-muted hover:text-foreground">View all</Link></div>
           <div className="mt-5 flex snap-x scroll-px-3 gap-3 overflow-x-auto px-3 pb-2 [scrollbar-width:none] sm:grid sm:grid-cols-4 sm:gap-x-5 sm:gap-y-8 sm:overflow-visible sm:px-0 lg:grid-cols-5">
-            {featured.map((p) => <div key={p.id} className="w-[44vw] shrink-0 snap-start sm:w-auto"><ProductCard p={p} base={base} /></div>)}
+            {featured.map((p) => <div key={p.id} className="w-[44vw] shrink-0 snap-start sm:w-auto"><ProductCard p={p} base={base} handle={s.handle} /></div>)}
           </div>
         </section>
       )}
@@ -242,7 +242,7 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
         <div className="flex items-end justify-between"><div><p className="text-[11px] font-bold tracking-[4px] text-muted">{small ? "THE EDIT" : "JUST IN"}</p><h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">{small ? "Our collection" : "New arrivals"}</h2></div><Link href={`${base}/shop`} className="text-[13px] font-semibold text-muted hover:text-foreground">Shop all</Link></div>
         {latest.length ? (
           <div className={`mt-5 grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 sm:gap-x-5 ${LG_COLS[grid.cols]}`}>
-            {latest.map((p) => <ProductCard key={p.id} p={p} base={base} />)}
+            {latest.map((p) => <ProductCard key={p.id} p={p} base={base} handle={s.handle} />)}
             {moreTile && (
               <Link href={`${base}/shop`} className={`group relative isolate flex aspect-[3/4] flex-col justify-end overflow-hidden rounded-xl bg-[#0b0d12] p-4 text-white sm:rounded-2xl sm:p-6 ${grid.gap === 0 ? "lg:hidden" : ""}`}>
                 <span className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_80%_0%,rgba(212,160,23,.32),transparent_55%),radial-gradient(ellipse_at_0%_100%,rgba(59,130,246,.22),transparent_55%)]" />

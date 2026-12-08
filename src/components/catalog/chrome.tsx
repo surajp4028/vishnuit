@@ -309,7 +309,7 @@ function CartDrawer({ base, handle, onClose }: { base: string; handle: string; o
                 <span className="mx-auto grid size-16 place-items-center rounded-full bg-foreground/[.04] text-foreground/35"><Heart className="size-7" /></span>
                 <p className="mt-4 font-display text-lg font-bold">Save what you love</p>
                 <p className="mt-1 text-sm text-muted">Log in to keep a wishlist across devices.</p>
-                <Link href={`${base}/login?next=${encodeURIComponent(`${base}/account`)}`} onClick={onClose} className="mt-5 inline-block rounded-pill bg-foreground px-6 py-3 text-[13px] font-bold tracking-wide text-background uppercase">Log in</Link>
+                <Link href={`${base}/login?next=${encodeURIComponent(`${base}/account?tab=wishlist`)}`} onClick={onClose} className="mt-5 inline-block rounded-pill bg-foreground px-6 py-3 text-[13px] font-bold tracking-wide text-background uppercase">Log in</Link>
               </div>
             </div>
           ) : !wish?.length ? (
@@ -349,7 +349,7 @@ function CartDrawer({ base, handle, onClose }: { base: string; handle: string; o
                 ))}
               </div>
               <div className="border-t border-border px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-                <Link href={`${base}/account`} onClick={onClose} className="grid h-12 place-items-center rounded-pill bg-foreground text-[13px] font-bold tracking-wide text-background uppercase">Open full wishlist</Link>
+                <Link href={`${base}/account?tab=wishlist`} onClick={onClose} className="grid h-12 place-items-center rounded-pill bg-foreground text-[13px] font-bold tracking-wide text-background uppercase">Open full wishlist</Link>
               </div>
             </>
           )

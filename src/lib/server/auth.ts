@@ -92,3 +92,6 @@ export function rateLimit(key: string, max = 8, windowMs = 10 * 60 * 1000) {
   a.n++;
   return a.n <= max;
 }
+export function clearRateLimit(key: string) {
+  attempts.delete(key);
+}

@@ -1,6 +1,6 @@
 "use client";
 import { safeNextPath } from "@/lib/safe-next";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, Phone, ShieldCheck } from "lucide-react";
@@ -43,8 +43,17 @@ export function GoogleButton({ next, on }: { next: string; on?: boolean }) {
   );
 }
 
-function Err({ msg }: { msg: string }) {
-  return msg ? <p className="rounded-xl bg-red-500/10 px-4 py-2.5 text-sm text-red-500">{msg}</p> : null;
+function Err({ msg, altLogin, altLabel }: { msg: string; altLogin?: string; altLabel?: string }) {
+  if (!msg) return null;
+  if (altLogin) {
+    const head = msg.replace(/\s*[—–-]\s*use\s+.+$/i, "").trim() || msg;
+    return (
+      <p className="rounded-xl bg-red-500/10 px-4 py-2.5 text-sm text-red-500">
+        {head} — <Link href={altLogin} className="font-semibold underline underline-offset-2">{altLabel || "Seller login"}</Link>
+      </p>
+    );
+  }
+  return <p className="rounded-xl bg-red-500/10 px-4 py-2.5 text-sm text-red-500">{msg}</p>;
 }
 
 function Password({ name = "password", placeholder = "Password", autoComplete = "current-password" }: { name?: string; placeholder?: string; autoComplete?: string }) {
@@ -62,7 +71,7 @@ function Password({ name = "password", placeholder = "Password", autoComplete = 
 async function post(url: string, body: unknown) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  return { ok: r.ok, ...j } as { ok: boolean; error?: string; code?: string };
+  return { ok: r.ok, ...j } as { ok: boolean; error?: string; code?: string; alt_login?: string; alt_label?: string };
 }
 
 const safeNext = (n: string | null, fallback = "/account") => safeNextPath(n, fallback);
@@ -76,16 +85,27 @@ export function LoginForm({ base, google }: { base?: string; google?: boolean } 
   const [mode, setMode] = useState<"password" | "otp">("password");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [errAlt, setErrAlt] = useState<{ href: string; label: string } | null>(null);
   const [otpId, setOtpId] = useState("");
   const [sent, setSent] = useState(false);
+  const [idVal, setIdVal] = useState("");
   const urlErr = GOOGLE_ERR[sp.get("error") ?? ""] ?? "";
 
   async function onPassword(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setErr(""); setBusy(true);
-    const d = Object.fromEntries(new FormData(e.currentTarget));
+    e.preventDefault(); setErr(""); setErrAlt(null); setBusy(true);
+    const fd = new FormData(e.currentTarget);
+    const id = String(fd.get("id") ?? idVal).trim();
+    setIdVal(id);
+    const d: Record<string, string | boolean> = {
+      id,
+      password: String(fd.get("password") ?? ""),
+      remember: fd.get("remember") === "on" || fd.get("remember") === "1",
+    };
     const r = await post("/api/account/login", d);
     setBusy(false);
-    if (r.ok) { router.replace(next); router.refresh(); } else setErr(r.error || "Could not log in.");
+    if (r.ok) { router.replace(next); router.refresh(); return; }
+    setErr(r.error || "Could not log in.");
+    if (r.code === "wrong_role" && r.alt_login) setErrAlt({ href: r.alt_login, label: r.alt_label || "Seller login" });
   }
   async function sendOtp() {
     setErr(""); setBusy(true);
@@ -113,12 +133,18 @@ export function LoginForm({ base, google }: { base?: string; google?: boolean } 
         ))}
       </div>
       {mode === "password" ? (
-        <form onSubmit={onPassword} className="space-y-4">
-          <input name="id" required placeholder="Email or mobile number" autoComplete="username" className={field} />
+        <form method="post" onSubmit={onPassword} className="space-y-4" data-login-form>
+          <input name="id" required placeholder="Email or mobile number" autoComplete="username" className={field} value={idVal} onChange={(e) => setIdVal(e.target.value)} />
           <Password />
-          <div className="flex justify-end"><Link href="/forgot-password" className="text-sm font-medium text-accent hover:underline">Forgot password?</Link></div>
-          <Err msg={err} />
-          <button disabled={busy} className={btn}>{busy ? <Loader2 className="size-4 animate-spin" /> : <>Log in <ArrowRight className="size-4" /></>}</button>
+          <div className="flex items-center justify-between gap-3">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-muted">
+              <input type="checkbox" name="remember" value="1" defaultChecked className="size-4 rounded border-border accent-foreground" />
+              Remember me
+            </label>
+            <Link href="/forgot-password" className="text-sm font-medium text-accent hover:underline">Forgot password?</Link>
+          </div>
+          <Err msg={err} altLogin={errAlt?.href} altLabel={errAlt?.label} />
+          <button type="submit" disabled={busy} className={btn}>{busy ? <Loader2 className="size-4 animate-spin" /> : <>Log in <ArrowRight className="size-4" /></>}</button>
         </form>
       ) : (
         <form onSubmit={onOtp} className="space-y-4">
@@ -175,29 +201,66 @@ export function RegisterForm({ base, google }: { base?: string; google?: boolean
 }
 
 export function ForgotForm() {
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
   const [err, setErr] = useState("");
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setErr(""); setBusy(true);
-    const r = await post("/api/account/forgot", Object.fromEntries(new FormData(e.currentTarget)));
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = window.setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [cooldown]);
+
+  async function sendOtp(e?: React.FormEvent) {
+    e?.preventDefault();
+    setErr(""); setBusy(true);
+    const r = await post("/api/account/forgot", { email });
     setBusy(false);
-    if (r.ok) setDone(true); else setErr(r.error || "Something went wrong.");
+    if (!r.ok) return setErr(r.error || "Could not send OTP.");
+    setSent(true);
+    setCooldown(30);
   }
-  if (done)
+
+  async function onReset(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setErr("");
+    const f = new FormData(e.currentTarget);
+    if (f.get("password") !== f.get("confirm")) return setErr("Passwords don't match.");
+    setBusy(true);
+    const r = await post("/api/account/reset", { email, code: f.get("code"), password: f.get("password") });
+    setBusy(false);
+    if (r.ok) { router.replace("/account"); router.refresh(); } else setErr(r.error || "Could not reset password.");
+  }
+
+  if (!sent) {
     return (
-      <div className="space-y-4 text-center">
-        <div className="mx-auto grid size-14 place-items-center rounded-full bg-emerald-500/10 text-emerald-500"><Mail className="size-6" /></div>
-        <p className="text-sm text-muted">If an account exists for this email, a link to set your password is on its way. It works for 30 minutes — check spam too.</p>
-        <Link href="/login" className="inline-block text-sm font-semibold text-accent hover:underline">Back to login</Link>
-      </div>
+      <form onSubmit={sendOtp} className="space-y-4">
+        <input name="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value.trim())} placeholder="Your email" autoComplete="email" className={field} />
+        <p className="-mt-2 text-xs text-muted">We&apos;ll email a 6-digit OTP. Enter it here to set a new password.</p>
+        <Err msg={err} />
+        <button disabled={busy || email.length < 5} className={btn}>{busy ? <Loader2 className="size-4 animate-spin" /> : <><Mail className="size-4" /> Send OTP</>}</button>
+        <p className="text-center text-sm text-muted">Only have a mobile number? <Link href="/login" className="font-semibold text-foreground hover:underline">Login with OTP</Link></p>
+      </form>
     );
+  }
+
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
-      <input name="email" type="email" required placeholder="Your email" autoComplete="email" className={field} />
+    <form onSubmit={onReset} className="space-y-4">
+      <p className="rounded-xl bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-700">If an account exists for <b className="text-foreground">{email}</b>, a 6-digit OTP is on its way (valid 10 minutes). Check spam too.</p>
+      <input name="code" inputMode="numeric" autoComplete="one-time-code" required maxLength={6} placeholder="6-digit OTP" className={cn(field, "text-center text-lg font-bold tracking-[.5em]")} />
+      <Password placeholder="New password (8+ characters)" autoComplete="new-password" />
+      <Password name="confirm" placeholder="Confirm new password" autoComplete="new-password" />
       <Err msg={err} />
-      <button disabled={busy} className={btn}>{busy ? <Loader2 className="size-4 animate-spin" /> : <>Send reset link <ArrowRight className="size-4" /></>}</button>
-      <p className="text-center text-sm text-muted">Only have a mobile number? <Link href="/login" className="font-semibold text-foreground hover:underline">Login with OTP</Link></p>
+      <button disabled={busy} className={btn}>{busy ? <Loader2 className="size-4 animate-spin" /> : <><Lock className="size-4" /> Save new password</>}</button>
+      <div className="flex flex-col gap-2 text-center text-sm">
+        <button type="button" disabled={busy || cooldown > 0} onClick={() => sendOtp()} className="font-semibold text-accent hover:underline disabled:opacity-50">
+          {cooldown > 0 ? `Resend OTP in ${cooldown}s` : "Resend OTP"}
+        </button>
+        <button type="button" onClick={() => { setSent(false); setErr(""); }} className="text-muted hover:text-foreground">Change email</button>
+        <Link href="/login" className="font-semibold text-foreground hover:underline">Back to login</Link>
+      </div>
     </form>
   );
 }
@@ -207,14 +270,24 @@ export function ResetForm() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const email = sp.get("e") || "";
+  const token = sp.get("t") || "";
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setErr("");
     const f = new FormData(e.currentTarget);
     if (f.get("password") !== f.get("confirm")) return setErr("Passwords don't match.");
     setBusy(true);
-    const r = await post("/api/account/reset", { email: sp.get("e"), token: sp.get("t"), password: f.get("password") });
+    const r = await post("/api/account/reset", { email, token, password: f.get("password") });
     setBusy(false);
     if (r.ok) { router.replace("/account"); router.refresh(); } else setErr(r.error || "Could not reset password.");
+  }
+  if (!email || !token) {
+    return (
+      <div className="space-y-4 text-center">
+        <p className="text-sm text-muted">This reset link is incomplete. Request a new OTP instead.</p>
+        <Link href="/forgot-password" className="inline-block text-sm font-semibold text-accent hover:underline">Send password OTP</Link>
+      </div>
+    );
   }
   return (
     <form onSubmit={onSubmit} className="space-y-4">

@@ -77,9 +77,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
   // `subtotal` is what the shopper actually pays (items + GST if extra + shipping).
   const subtotal = quote.total;
 
-  // Customers get a silent account so they can later log in and see their orders (and open their own store).
-  // Logged-in shoppers keep the order in their own account; guests get a silent account by phone.
-  const customer = (await getUser()) ?? (await findOrCreateUser({ name, phone, email, source: "store" }));
+  // Logged-in shoppers keep the order on their account.
+  // Guests (when the seller allows guest checkout): map to an existing account by phone/email, or create a silent one.
+  const me = await getUser();
+  if (!me && !store.storefront.guestCheckout) {
+    return Response.json({ error: "Please log in to place an order.", login: true }, { status: 401 });
+  }
+  const customer = me ?? (await findOrCreateUser({ name, phone, email, source: "store" }));
   const orderNo = `${store.code.slice(-4)}${Date.now().toString(36).toUpperCase().slice(-5)}${randomInt(10, 99)}`;
   // Online payment goes straight to the merchant's own Razorpay account.
   let rzp: { id: string; amount: number; currency: string } | null = null;

@@ -1,13 +1,15 @@
 import Link from "next/link";
-import { imgUrl, type Product } from "@/lib/server/catalog";
+import { imgUrl } from "@/lib/catalog-media";
+import type { Product } from "@/lib/catalog-types";
 import { CardImages } from "./card-images";
 import { VideoBadge } from "./product-video";
+import { WishlistButton } from "./wishlist-button";
 import { hexFor, isColourOption, isLight } from "@/lib/colors";
 
 const rupee = (n: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: n % 1 ? 2 : 0 }).format(n);
 
 /** Fashion-style product tile: tall image, hover swap, tight price row with % off. */
-export function ProductCard({ p, base, store }: { p: Product; base: string; store?: string }) {
+export function ProductCard({ p, base, store, handle, wished }: { p: Product; base: string; store?: string; handle?: string; wished?: boolean }) {
   const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
   const soldOut = p.variants.length ? p.variants.every((v) => v.stock === 0) : p.stock === 0;
   const threshold = p.low_stock ?? 5;
@@ -21,6 +23,7 @@ export function ProductCard({ p, base, store }: { p: Product; base: string; stor
         {lowStock && <span className="absolute bottom-3 left-3 rounded-md bg-background/95 px-2 py-1 text-[10px] font-bold text-[#ff3f6c]">Only {left} left</span>}
         {p.video && <VideoBadge src={imgUrl(p.video)!} name={p.name} />}
         {p.featured && !soldOut && <span className="absolute top-2.5 left-2.5 rounded-md bg-foreground/85 px-2 py-0.5 text-[10px] font-bold tracking-wider text-background">FEATURED</span>}
+        {handle && <WishlistButton handle={handle} productId={p.id} base={base} initialOn={!!wished} overlay />}
       </div>
       <div className="mt-2.5 px-0.5">
         {store && <p className="truncate text-[11px] font-bold tracking-wide text-foreground/90 uppercase">{store}</p>}

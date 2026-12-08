@@ -17,7 +17,7 @@ const step = (n: number, t: string) => <p className="flex items-center gap-2.5 f
 type Rules = { cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem?: boolean; closed: string; gstRate: number; gstOn: boolean; inclusive: boolean };
 const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
-export function Checkout({ handle, base, storeName, pay, rules }: { handle: string; base: string; storeName: string; pay: { cod: boolean; upi: boolean; vpa: string; qr: string | null; razorpay: boolean }; rules: Rules }) {
+export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = true }: { handle: string; base: string; storeName: string; pay: { cod: boolean; upi: boolean; vpa: string; qr: string | null; razorpay: boolean }; rules: Rules; guestCheckout?: boolean }) {
   const { lines, total, setQty, remove, clear, ready, syncPrices } = useCart();
   const [method, setMethod] = useState<"cod" | "upi" | "razorpay">(pay.razorpay ? "razorpay" : pay.cod ? "cod" : "upi");
   const [busy, setBusy] = useState(false);
@@ -71,6 +71,10 @@ export function Checkout({ handle, base, storeName, pay, rules }: { handle: stri
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       setBusy(false);
+      if (j.login) {
+        window.location.href = `${base}/login?next=${encodeURIComponent(`${base}/cart`)}`;
+        return;
+      }
       // Coupon refused at order time (e.g. already used by this mobile number): remove it and show the new total.
       if (j.coupon) { setCode(""); setCoupon(null); setCouponErr(j.error || "This coupon can't be used."); return setErr(`${j.error || "Coupon removed."} We removed it — please check the new total and place the order again.`); }
       return setErr(j.error || "Could not place the order.");
@@ -109,13 +113,23 @@ export function Checkout({ handle, base, storeName, pay, rules }: { handle: stri
       </div>
     );
 
-  if (!ready) return <div className="h-[50vh]" />;
+  if (!ready || me === undefined) return <div className="h-[50vh]" />;
   if (!lines.length)
     return (
       <div className="mx-auto max-w-md px-5 py-20 text-center">
         <ShoppingBag className="mx-auto size-10 text-muted" />
         <h1 className="mt-5 font-display text-2xl font-extrabold">Your cart is empty</h1>
         <Link href={`${base}/shop`} className="mt-7 inline-block rounded-pill bg-foreground px-7 py-3.5 text-sm font-bold text-background">Start shopping</Link>
+      </div>
+    );
+
+  if (!guestCheckout && !me)
+    return (
+      <div className="mx-auto max-w-md px-5 py-20 text-center">
+        <Lock className="mx-auto size-10 text-muted" />
+        <h1 className="mt-5 font-display text-2xl font-extrabold">Log in to checkout</h1>
+        <p className="mt-2 text-sm text-muted">This store requires an account before you place an order. Your bag stays saved on this device.</p>
+        <Link href={`${base}/login?next=${encodeURIComponent(`${base}/cart`)}`} className="mt-7 inline-block rounded-pill bg-foreground px-7 py-3.5 text-sm font-bold text-background">Log in / Sign up</Link>
       </div>
     );
 
@@ -139,7 +153,7 @@ export function Checkout({ handle, base, storeName, pay, rules }: { handle: stri
   ].filter(Boolean) as { k: "cod" | "upi" | "razorpay"; icon: typeof Banknote; t: string; d: string }[];
   const needPhone = Boolean(me && !me.phone);
   const blocked = Boolean(rules.closed) || short > 0 || needPhone;
-  const cta = busy ? <Loader2 className="size-4 animate-spin" /> : rules.closed ? <>Store is closed</> : short > 0 ? <>Add {rupee(short)} more</> : needPhone ? <>Verify mobile to continue</> : <><Lock className="size-4" /> {method === "razorpay" ? "Pay" : "Place order"} · {rupee(grand)}</>;
+  const cta = busy ? <Loader2 className="size-4 shrink-0 animate-spin" /> : rules.closed ? <>Store is closed</> : short > 0 ? <>Add {rupee(short)} more</> : needPhone ? <>Verify mobile to continue</> : <span className="inline-flex items-center justify-center gap-2"><Lock className="size-4 shrink-0" /> <span>{method === "razorpay" ? "Pay" : "Place order"} · {rupee(grand)}</span></span>;
 
   return (
     <form id="checkout" onSubmit={place} className="mx-auto max-w-6xl px-3 pt-5 pb-32 sm:px-6 sm:pt-8 lg:pb-10">

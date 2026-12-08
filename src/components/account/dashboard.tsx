@@ -92,16 +92,30 @@ export function AccountDashboard({ user: initial, memberSince, payments, initial
             <div className="space-y-3">
               {orders.map((o) => (
                 <div key={o.order_no} className="rounded-3xl border border-border bg-card p-4 sm:p-5">
+                  {(() => {
+                    const last = [...(o.status_log ?? [])].reverse().find((l) => l.s) ?? { s: o.status, at: o.created_at };
+                    const statusLabel = ORDER_LABEL[o.status] ?? (o.status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) || "Status unknown");
+                    const statusColor = ORDER_COLOR[o.status] ?? "bg-foreground/10 text-foreground";
+                    const lastWhen = last.at ? new Date(last.at).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "";
+                    return (
+                  <>
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0"><a href={`/catalog/@${o.handle}`} className="truncate font-semibold hover:underline">{o.store}</a><p className="text-xs text-muted">#{o.order_no} · {d(o.created_at)}</p></div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a href={`/catalog/@${o.handle}`} className="truncate font-semibold hover:underline">{o.store}</a>
+                        <span className={cn("inline-flex items-center rounded-full px-2.5 py-1 text-[12px] font-bold", statusColor)}>{statusLabel}</span>
+                      </div>
+                      <p className="text-xs text-muted">#{o.order_no} · {d(o.created_at)}</p>
+                      <p className="mt-1 text-xs font-medium text-muted">Updated{lastWhen ? ` ${lastWhen}` : ""} · {ORDER_LABEL[last.s] ?? last.s.replace(/_/g, " ")}</p>
+                    </div>
                     <p className="shrink-0 font-display font-bold">{formatINR(o.subtotal)}</p>
                   </div>
                   <p className="mt-2 line-clamp-2 text-sm text-muted">{o.items.map((i) => `${i.name}${i.variant ? ` (${i.variant})` : ""} × ${i.qty}`).join(", ")}</p>
-                  {!["cancelled", "returned"].includes(o.status) && (() => {
+                  {!["cancelled", "returned", "return_requested"].includes(o.status) && (() => {
                     const cur = ORDER_FLOW.indexOf(o.status as (typeof ORDER_FLOW)[number]);
                     const steps = ["new", "confirmed", "shipped", "delivered"] as const;
                     const at = (s: string) => [...(o.status_log ?? [])].reverse().find((l) => l.s === s)?.at ?? (s === "new" ? o.created_at : undefined);
-                    return (
+                    return cur >= 0 ? (
                       <ol className="mt-4 grid grid-cols-4">
                         {steps.map((s, k) => {
                           const done = ORDER_FLOW.indexOf(s) <= cur;
@@ -116,18 +130,18 @@ export function AccountDashboard({ user: initial, memberSince, payments, initial
                           );
                         })}
                       </ol>
-                    );
+                    ) : null;
                   })()}
                   {o.tracking?.number && (
                     <p className="mt-3 rounded-2xl bg-foreground/[.03] px-4 py-2.5 text-xs">Shipped via <b>{o.tracking.courier || "courier"}</b> · AWB <span className="font-mono font-semibold">{o.tracking.number}</span>{o.tracking.url && <> · <a href={o.tracking.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent underline">Track package</a></>}</p>
                   )}
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap gap-2">
-                      <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", ORDER_COLOR[o.status] ?? "bg-foreground/5")}>{ORDER_LABEL[o.status] ?? o.status}</span>
-                      <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", PAY_COLOR[o.pay_status] ?? "bg-foreground/5")}>{o.pay_method === "cod" && o.pay_status === "pending" ? "Cash on delivery" : PAY_LABEL[o.pay_status] ?? o.pay_status}</span>
-                    </div>
+                    <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", PAY_COLOR[o.pay_status] ?? "bg-foreground/10 text-foreground")}>{o.pay_method === "cod" && o.pay_status === "pending" ? "Cash on delivery" : PAY_LABEL[o.pay_status] ?? o.pay_status}</span>
                     <a href={o.invoice} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3.5 py-2 text-xs font-semibold text-background"><FileText className="size-3.5" /> Invoice</a>
                   </div>
+                  </>
+                    );
+                  })()}
                 </div>
               ))}
             </div>

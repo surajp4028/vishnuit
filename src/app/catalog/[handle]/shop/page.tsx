@@ -83,7 +83,7 @@ export default async function Shop({ params, searchParams }: { params: Promise<{
       )}
       <div className="mt-4"><ShopFilters facets={facets} applied={applied} /></div>
       {products.length ? (
-        <div className="mt-6 grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4">{products.map((p) => <ProductCard key={p.id} p={p} base={base} />)}</div>
+        <div className="mt-6 grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4">{products.map((p) => <ProductCard key={p.id} p={p} base={base} handle={s.handle} />)}</div>
       ) : (
         <div className="mt-8 rounded-3xl border border-dashed border-border p-12 text-center"><p className="font-display text-lg font-bold">No products match</p><p className="mt-1 text-sm text-muted">Try removing a filter or searching another word.</p><Link href={`${base}/shop`} className="mt-5 inline-block rounded-pill bg-foreground px-6 py-2.5 text-sm font-bold text-background">Clear filters</Link></div>
       )}

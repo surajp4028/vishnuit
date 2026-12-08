@@ -9,11 +9,17 @@ export function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
     setError("");
-    const data = Object.fromEntries(new FormData(e.currentTarget));
+    const fd = new FormData(e.currentTarget);
+    const data = {
+      email: String(fd.get("email") ?? email).trim(),
+      password: String(fd.get("password") ?? ""),
+    };
+    setEmail(data.email);
     const res = await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -26,7 +32,7 @@ export function LoginForm() {
   }
   const input = "w-full rounded-xl border border-border bg-background px-4 py-3 text-sm outline-none focus:border-accent focus:ring-4 focus:ring-[var(--ring)]";
   return (
-    <form onSubmit={submit} className="relative w-full max-w-sm rounded-3xl border border-border bg-card p-8 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.3)]">
+    <form method="post" onSubmit={submit} data-login-form className="relative w-full max-w-sm rounded-3xl border border-border bg-card p-8 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.3)]">
       <div className="relative mx-auto h-14 w-40">
         <Image src="/brand/vishnuit-vishnu-logo-white.png" alt="Vishnu IT" fill sizes="160px" className="object-contain dark:hidden" />
         <Image src="/brand/vishnuit-vishnu-logo-black.png" alt="Vishnu IT" fill sizes="160px" className="hidden object-contain dark:block" />
@@ -35,7 +41,7 @@ export function LoginForm() {
       <p className="mt-1 mb-7 text-center text-sm text-muted">Sign in to manage your website</p>
       <label className="mb-4 block">
         <span className="mb-1.5 block text-xs font-medium text-muted">Email</span>
-        <input name="email" type="email" required autoComplete="username" className={input} />
+        <input name="email" type="email" required autoComplete="username" className={input} value={email} onChange={(e) => setEmail(e.target.value)} />
       </label>
       <label className="mb-2 block">
         <span className="mb-1.5 block text-xs font-medium text-muted">Password</span>
@@ -47,7 +53,7 @@ export function LoginForm() {
         </div>
       </label>
       {error && <p className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-500">{error}</p>}
-      <button disabled={loading} className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-foreground py-3 text-sm font-semibold text-background disabled:opacity-60">
+      <button type="submit" disabled={loading} className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-foreground py-3 text-sm font-semibold text-background disabled:opacity-60">
         {loading ? <Loader2 className="size-4 animate-spin" /> : <><Lock className="size-4" /> Sign in</>}
       </button>
     </form>
