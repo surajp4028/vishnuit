@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ImagePlus, Images, Loader2, Trash2, Upload, X } from "lucide-react";
+import { ImagePlus, Images, Loader2, Pencil, Trash2, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { MediaEditor } from "@/components/store/media-editor";
 
 export const input = "w-full rounded-2xl border border-border bg-background px-4 py-3 text-[15px] outline-none transition placeholder:text-muted/70 focus:border-foreground/40 focus:ring-4 focus:ring-foreground/5";
 export const card = "rounded-[1.6rem] border border-border bg-card";
@@ -121,6 +122,7 @@ export function MediaPicker({ open, onClose, onPick, multiple = true, kind = "pr
   const [err, setErr] = useState("");
   const [usage, setUsage] = useState<Usage | null>(null);
   const [deleting, setDeleting] = useState("");
+  const [edit, setEdit] = useState<Media | null>(null);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -182,6 +184,11 @@ export function MediaPicker({ open, onClose, onPick, multiple = true, kind = "pr
                       : <img src={m.url} alt="" loading="lazy" className="size-full object-cover" />}
                     {on && <span className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-foreground text-[11px] font-bold text-background">{multiple ? sel.indexOf(m.key) + 1 : "✓"}</span>}
                   </button>
+                  {!isVideo && m.kind !== "video" && (
+                    <button type="button" onClick={() => setEdit(m)} aria-label="Edit photo" title="Crop, frames & effects" className="absolute bottom-1.5 left-1.5 grid size-7 place-items-center rounded-full bg-black/55 text-white opacity-100 transition hover:bg-foreground sm:opacity-0 sm:group-hover:opacity-100">
+                      <Pencil className="size-3.5" />
+                    </button>
+                  )}
                   <button onClick={() => remove(m.key)} disabled={!!deleting} aria-label="Delete photo" title="Delete to free storage" className="absolute top-1.5 left-1.5 grid size-7 place-items-center rounded-full bg-black/55 text-white opacity-100 transition hover:bg-red-600 sm:opacity-0 sm:group-hover:opacity-100">
                     {deleting === m.key ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
                   </button>
@@ -193,11 +200,25 @@ export function MediaPicker({ open, onClose, onPick, multiple = true, kind = "pr
           {items?.length === 0 && !ups.length && <p className="py-14 text-center text-sm text-muted">{isVideo ? "No videos yet — tap Upload to add one." : "No photos yet — tap Upload to add some."}</p>}
         </div>
         <footer className="flex items-center gap-3 border-t border-border p-3">
-          <p className="flex-1 text-sm text-muted">{sel.length ? `${sel.length} selected` : isVideo ? "Tap a video to select" : "Tap photos to select"}</p>
+          <p className="flex-1 text-sm text-muted">{sel.length ? `${sel.length} selected` : isVideo ? "Tap a video to select" : "Tap photos to select · pencil to edit"}</p>
           <button disabled={!sel.length} onClick={() => { onPick(sel); onClose(); }} className={cn(btnDark, "py-2.5")}>Use {isVideo ? "video" : sel.length > 1 ? `${sel.length} photos` : "photo"}</button>
         </footer>
         <input ref={ref} type="file" accept={isVideo ? "video/mp4,video/webm,video/quicktime" : "image/*"} multiple={multiple && !isVideo} hidden onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; if (fs.length) upload(fs); }} />
       </div>
+      {edit && (
+        <MediaEditor
+          item={edit}
+          onClose={() => setEdit(null)}
+          onSaved={(r) => {
+            if (r.mode === "replace") {
+              setItems((it) => (it ?? []).map((m) => (m.key === edit.key ? { ...m, url: r.url } : m)));
+            } else {
+              setItems((it) => [{ key: r.key, url: r.url, kind: edit.kind || kind, width: null, height: null }, ...(it ?? [])]);
+              setSel((s) => (multiple ? [...s, r.key] : [r.key]));
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
