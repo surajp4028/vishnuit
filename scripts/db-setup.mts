@@ -128,6 +128,8 @@ for (const sql of [
   "ALTER TABLE store_products ADD COLUMN product_type VARCHAR(20) NOT NULL DEFAULT 'simple' AFTER status",
   "ALTER TABLE store_products ADD COLUMN affiliate_url VARCHAR(500) NULL AFTER product_type",
   "ALTER TABLE store_products ADD COLUMN size_chart TEXT NULL AFTER affiliate_url",
+  // Digital (downloadable) products — S3 keys under catalog/<CODE>/digital/…
+  "ALTER TABLE store_products ADD COLUMN digital_files JSON NULL AFTER size_chart",
   // Store-level common size chart image (products may override via store_products.size_chart).
   "ALTER TABLE stores ADD COLUMN size_chart_key VARCHAR(400) NULL AFTER banner_key",
   // Self-hosted Ashwa release zips (S3 key or local file), served to installs' one-click updater.

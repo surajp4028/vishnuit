@@ -269,11 +269,15 @@ export function hydrateProduct(r: Record<string, unknown>): Product {
   const variants = json<Product["variants"]>(r.variants, []);
   const rawType = String(r.product_type ?? "");
   const product_type: Product["product_type"] =
-    rawType === "simple" || rawType === "variable" || rawType === "affiliate"
+    rawType === "simple" || rawType === "variable" || rawType === "affiliate" || rawType === "digital"
       ? rawType
       : options.length
         ? "variable"
         : "simple";
+  const digital_files = json<{ name?: string; key?: string; path?: string; bytes?: number | null }[]>(r.digital_files, [])
+    .filter((f) => f && typeof (f.key ?? f.path) === "string")
+    .map((f) => ({ name: String(f.name || (f.key ?? f.path)!.split("/").pop() || "file"), key: String(f.key ?? f.path), bytes: f.bytes ?? null }))
+    .slice(0, 20);
   return {
     ...(r as unknown as Product),
     price: Number(r.price), compare_price: r.compare_price == null ? null : Number(r.compare_price),
@@ -286,6 +290,7 @@ export function hydrateProduct(r: Record<string, unknown>): Product {
     product_type,
     affiliate_url: r.affiliate_url ? String(r.affiliate_url) : null,
     size_chart: r.size_chart ? String(r.size_chart) : null,
+    digital_files: product_type === "digital" ? digital_files : [],
   };
 }
 
@@ -430,7 +435,7 @@ export function shippingFor(items: number, qty: number, sh: StoreFront["shipping
  * CGST is rounded to the paisa and SGST = GST − CGST, so the two halves always add up exactly.
  */
 export function quoteOrder(
-  lines: { price: number; qty: number; gst_rate?: number | null; off?: number }[],
+  lines: { price: number; qty: number; gst_rate?: number | null; off?: number; product_type?: string }[],
   s: Pick<Store, "tax" | "storefront">, buyerState: string | null | undefined, method: PayMethod,
   coupon?: { code: string; freeShipping?: boolean } | null,
 ): OrderQuote {
@@ -441,7 +446,8 @@ export function quoteOrder(
   const discount = r2(lines.reduce((n, l) => n + Math.min(l.off ?? 0, l.price * l.qty), 0));
   const net = r2(items - discount);
   const taxOn = Boolean(s.tax.gstin);
-  const shipping = coupon?.freeShipping ? 0 : shippingFor(net, lines.reduce((n, l) => n + l.qty, 0), s.storefront.shipping, method);
+  const digitalOnly = lines.length > 0 && lines.every((l) => l.product_type === "digital");
+  const shipping = digitalOnly || coupon?.freeShipping ? 0 : shippingFor(net, lines.reduce((n, l) => n + l.qty, 0), s.storefront.shipping, method);
   // Value per GST rate (gross, as entered by the seller, after the discount).
   const gross = new Map<number, number>();
   for (const l of lines) {

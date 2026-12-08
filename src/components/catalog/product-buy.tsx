@@ -15,7 +15,7 @@ type P = {
   id: number; slug: string; name: string; price: number; compare_price: number | null; stock: number | null;
   options: { name: string; values: string[]; swatches?: Record<string, string> }[]; variants: { key: string; price: number | null; stock: number | null }[];
   gst_rate?: number | null; low_stock?: number | null;
-  product_type?: "simple" | "variable" | "affiliate"; affiliate_url?: string | null;
+  product_type?: "simple" | "variable" | "affiliate" | "digital"; affiliate_url?: string | null;
 };
 
 /**
@@ -162,6 +162,9 @@ export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished
         {off > 0 && <><p className="text-base text-muted">MRP <span className="line-through">{rupee(p.compare_price!)}</span></p><p className="text-base font-bold text-[#ff3f6c]">({off}% OFF)</p></>}
       </div>
       <p className="mt-0.5 text-xs font-medium text-emerald-600">Inclusive of all taxes</p>
+      {p.product_type === "digital" && (
+        <p className="mt-2 text-xs text-muted">Instant file access after payment · quantity is always 1. COD downloads stay locked until the seller confirms payment.</p>
+      )}
 
       {needs.map((o, oi) => (
         <div key={o.name} className="mt-7">
@@ -216,14 +219,16 @@ export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished
         <button type="button" onClick={() => setGuideOpen(true)} className="mt-5 text-xs font-bold text-foreground underline underline-offset-4">Size guide</button>
       )}
 
-      <div className="mt-7 flex items-center gap-4">
-        <div className="flex items-center rounded-full border border-border">
-          <button onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Less" className="grid size-11 place-items-center"><Minus className="size-4" /></button>
-          <span className="w-7 text-center font-bold">{qty}</span>
-          <button onClick={() => setQty((q) => Math.min(stock ?? 99, q + 1))} aria-label="More" className="grid size-11 place-items-center"><Plus className="size-4" /></button>
+      {p.product_type !== "digital" && (
+        <div className="mt-7 flex items-center gap-4">
+          <div className="flex items-center rounded-full border border-border">
+            <button onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Less" className="grid size-11 place-items-center"><Minus className="size-4" /></button>
+            <span className="w-7 text-center font-bold">{qty}</span>
+            <button onClick={() => setQty((q) => Math.min(stock ?? 99, q + 1))} aria-label="More" className="grid size-11 place-items-center"><Plus className="size-4" /></button>
+          </div>
+          {stock != null && stock > 0 && stock <= (p.low_stock ?? 5) && <span className="text-sm font-bold text-[#ff3f6c]">Hurry — only {stock} left!</span>}
         </div>
-        {stock != null && stock > 0 && stock <= (p.low_stock ?? 5) && <span className="text-sm font-bold text-[#ff3f6c]">Hurry — only {stock} left!</span>}
-      </div>
+      )}
 
       <div ref={ctaRef} className="mt-6 grid grid-cols-2 gap-3">
         <button disabled={soldOut} onClick={addToBag} className="flex items-center justify-center gap-2 rounded-2xl border-2 border-foreground py-4 text-[13px] font-extrabold tracking-wide uppercase transition active:scale-[.98] disabled:opacity-40">

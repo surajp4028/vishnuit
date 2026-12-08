@@ -96,12 +96,26 @@ export function OrdersPanel({ orders, setOrders, openId, shiprocket }: { orders:
             </header>
             <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
               <div className={cn(card, "p-4")}>
-                <p className="font-semibold">{open.name}</p>
-                <p className="mt-1 text-sm text-muted whitespace-pre-line">{open.address}</p>
+                <p className="text-xs font-bold tracking-widest text-muted">CUSTOMER</p>
+                <p className="mt-1.5 font-semibold text-[15px]">{open.name}</p>
+                <div className="mt-2 space-y-1.5 text-sm">
+                  {open.phone ? (
+                    <p className="flex flex-wrap items-center gap-2"><span className="text-muted">Phone</span><a className="font-semibold underline-offset-2 hover:underline" href={`tel:${open.phone}`}>{open.phone}</a></p>
+                  ) : null}
+                  {open.email ? (
+                    <p className="flex flex-wrap items-center gap-2"><span className="text-muted">Email</span><a className="font-semibold break-all underline-offset-2 hover:underline" href={`mailto:${open.email}`}>{open.email}</a></p>
+                  ) : (
+                    <p className="text-xs text-amber-700">No email on this order</p>
+                  )}
+                  {open.address ? (
+                    <p className="pt-1 text-muted whitespace-pre-line"><span className="font-semibold text-foreground">Address</span><br />{open.address}</p>
+                  ) : null}
+                </div>
                 {open.buyer_gstin && <p className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg bg-foreground/[.05] px-2.5 py-1 text-xs"><b>GSTIN</b><span className="font-mono">{open.buyer_gstin}</span>{open.buyer_company && <span className="text-muted">· {open.buyer_company}</span>}</p>}
-                <div className="mt-3 flex gap-2">
-                  <a href={`tel:${open.phone}`} className="inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-semibold"><Phone className="size-4" /> Call</a>
-                  <a href={`https://wa.me/${open.phone.replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${open.name}, about your order #${open.order_no}`)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-[#25D366] px-4 py-2 text-sm font-semibold text-white"><FaWhatsapp className="size-4" /> WhatsApp</a>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {open.phone ? <a href={`tel:${open.phone}`} className="inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-semibold"><Phone className="size-4" /> Call</a> : null}
+                  {open.phone ? <a href={`https://wa.me/${open.phone.replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${open.name}, about your order #${open.order_no}`)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-[#25D366] px-4 py-2 text-sm font-semibold text-white"><FaWhatsapp className="size-4" /> WhatsApp</a> : null}
+                  {open.email ? <a href={`mailto:${open.email}?subject=${encodeURIComponent(`Order #${open.order_no}`)}`} className="inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-semibold">Email</a> : null}
                 </div>
               </div>
               <div className={cn(card, "divide-y divide-border")}>

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Film, Images, AlertTriangle, ChevronLeft, Copy, ExternalLink, Loader2, PackagePlus, Pencil, Plus, Search, Star, Trash2, X } from "lucide-react";
+import { Film, Images, AlertTriangle, ChevronLeft, Copy, Download, ExternalLink, FileUp, Loader2, PackagePlus, Pencil, Plus, Search, Star, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { flattenTree } from "@/lib/category-tree";
 import { isColourOption } from "@/lib/colors";
@@ -13,7 +13,8 @@ export type P = {
   sku: string | null; stock: number | null; images: string[]; options: { name: string; values: string[]; swatches?: Record<string, string> }[];
   variants: Variant[]; status: "active" | "draft" | "archived"; featured: boolean;
   gst_rate?: number | null; hsn?: string | null; low_stock?: number | null; ship_box?: { w: number | null; l: number | null; b: number | null; h: number | null } | null; related?: number[]; video?: string | null;
-  product_type?: "simple" | "variable" | "affiliate"; affiliate_url?: string | null; size_chart?: string | null;
+  product_type?: "simple" | "variable" | "affiliate" | "digital"; affiliate_url?: string | null; size_chart?: string | null;
+  digital_files?: { name: string; key: string; bytes?: number | null }[];
 };
 export type C = { id: number; name: string; slug: string; parent_id?: number | null; sort?: number };
 
@@ -43,6 +44,34 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
   const [edit, setEdit] = useState<P | "new" | null>(null);
   const [dupFrom, setDupFrom] = useState<P | null>(null);
   const [attrs, setAttrs] = useState<Attr[]>(initialAttrs);
+  const [xlsxBusy, setXlsxBusy] = useState(false);
+  const xlsxRef = useRef<HTMLInputElement>(null);
+
+  async function exportXlsx() {
+    setXlsxBusy(true);
+    try {
+      const r = await fetch("/api/store/products/excel");
+      if (!r.ok) throw new Error("Export failed");
+      const blob = await r.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${handle}-products.xlsx`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch { /* ignore */ }
+    setXlsxBusy(false);
+  }
+  async function importXlsx(file: File) {
+    setXlsxBusy(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    const r = await fetch("/api/store/products/excel", { method: "POST", body: fd });
+    const j = await r.json().catch(() => ({}));
+    setXlsxBusy(false);
+    if (!r.ok) { alert(j.error || "Import failed"); return; }
+    alert(`Import done — created ${j.created ?? 0}, updated ${j.updated ?? 0}, skipped ${j.skipped ?? 0}.`);
+    window.location.reload();
+  }
   const catName = useMemo(() => Object.fromEntries(flattenTree(categories.map((c) => ({ ...c, parent_id: c.parent_id ?? null, sort: Number(c.sort ?? 0) }))).map((c) => [c.id, c.label])), [categories]);
   const counts = useMemo(() => {
     const s = products.map(stockInfo);
@@ -126,6 +155,9 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
           <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className={cn(input, "w-auto py-3 text-sm")}>
             <option value="new">Newest</option><option value="name">Name</option><option value="price">Price</option><option value="stock">Stock (low first)</option>
           </select>
+          <button type="button" onClick={exportXlsx} disabled={xlsxBusy || !products.length} title="Export Excel (S3 keys)" className={cn(btnLight, "hidden shrink-0 sm:inline-flex")}><Download className="size-4" /> Export</button>
+          <button type="button" onClick={() => xlsxRef.current?.click()} disabled={xlsxBusy} title="Import Excel" className={cn(btnLight, "hidden shrink-0 sm:inline-flex")}><FileUp className="size-4" /> Import</button>
+          <input ref={xlsxRef} type="file" accept=".xlsx,.xlsm" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) importXlsx(f); }} />
           <button onClick={() => { setDupFrom(null); setEdit("new"); }} disabled={full} className={cn(btnDark, "hidden shrink-0 sm:inline-flex")}><Plus className="size-4" /> Add product</button>
         </div>
       </div>
@@ -247,7 +279,7 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
   const scrollRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const src = initial ?? copyFrom;
-  const inferredType = (src?.product_type as "simple" | "variable" | "affiliate" | undefined)
+  const inferredType = (src?.product_type as "simple" | "variable" | "affiliate" | "digital" | undefined)
     ?? ((src?.options?.length ?? 0) > 0 ? "variable" : "simple");
   const [f, setF] = useState(() => ({
     name: initial ? initial.name : copyFrom ? `${copyFrom.name} (copy)` : "",
@@ -261,9 +293,10 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
     related: (src?.related ?? []) as number[],
     video: (src?.video ?? null) as string | null,
     variants: (src?.variants ?? []).map((v) => ({ ...v, sku: initial ? v.sku ?? null : null })) as Variant[],
-    product_type: inferredType as "simple" | "variable" | "affiliate",
+    product_type: inferredType as "simple" | "variable" | "affiliate" | "digital",
     affiliate_url: src?.affiliate_url ?? "",
     size_chart: (src?.size_chart && !src.size_chart.includes("\n") ? src.size_chart : "") || "",
+    digital_files: (src?.digital_files ?? []) as { name: string; key: string; bytes?: number | null }[],
   }));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -287,6 +320,25 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
 
   const isVariable = f.product_type === "variable";
   const isAffiliate = f.product_type === "affiliate";
+  const isDigital = f.product_type === "digital";
+  const digRef = useRef<HTMLInputElement>(null);
+  const [digBusy, setDigBusy] = useState(false);
+
+  async function uploadDigital(file: File) {
+    setDigBusy(true); setErr("");
+    try {
+      const start = await fetch("/api/store/digital", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: file.type || "application/octet-stream", size: file.size, name: file.name }) });
+      const j = await start.json().catch(() => ({}));
+      if (!start.ok) throw new Error(j.error || "Could not start upload");
+      const put = await fetch(j.url, { method: "PUT", headers: j.headers, body: file });
+      if (!put.ok) throw new Error("Upload to storage failed");
+      const done = await fetch("/api/store/digital", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: j.key, name: file.name }) });
+      const d = await done.json().catch(() => ({}));
+      if (!done.ok) throw new Error(d.error || "Could not confirm upload");
+      set("digital_files", [...f.digital_files, d.file].slice(0, 20));
+    } catch (e) { setErr((e as Error).message); }
+    setDigBusy(false);
+  }
   const opts = isVariable
     ? f.options.map((o) => ({ name: o.name.trim(), values: o.values, ...(isColourOption(o.name) ? { swatches: o.swatches } : {}) })).filter((o) => o.name && o.values.length)
     : [];
@@ -359,10 +411,11 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
 
           <div className={section}>
             {h("Product type", "Pick how shoppers buy this item. You can change it later.")}
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-2">
               {([
                 ["simple", "Simple", "One price, one stock. Everyday products."],
                 ["variable", "Variable", "Sizes or colours — each combo has its own stock."],
+                ["digital", "Digital", "Downloadable files on S3 after payment."],
                 ["affiliate", "Affiliate", "External buy link. No cart on your store."],
               ] as const).map(([id, lab, sub]) => (
                 <button
@@ -392,6 +445,24 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
               <Field label="Affiliate / buy link" hint="Shoppers leave your store and buy on this URL">
                 <input value={f.affiliate_url} onChange={(e) => set("affiliate_url", e.target.value)} placeholder="https://…" className={input} />
               </Field>
+            )}
+            {isDigital && (
+              <div className="space-y-3 rounded-2xl border border-dashed border-border p-4">
+                <p className="text-sm font-semibold">Downloadable files (S3)</p>
+                <p className="text-xs text-muted">PDF, ZIP, DOC, audio… up to 80 MB each. Unlocks only after payment is paid/verified (COD stays locked).</p>
+                <ul className="space-y-2">
+                  {f.digital_files.map((df) => (
+                    <li key={df.key} className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+                      <span className="min-w-0 flex-1 truncate font-medium">{df.name}</span>
+                      <button type="button" className="text-xs font-semibold text-red-600" onClick={() => set("digital_files", f.digital_files.filter((x) => x.key !== df.key))}>Remove</button>
+                    </li>
+                  ))}
+                </ul>
+                <input ref={digRef} type="file" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) uploadDigital(file); }} />
+                <button type="button" disabled={digBusy || f.digital_files.length >= 20} onClick={() => digRef.current?.click()} className={cn(btnLight, "w-full")}>
+                  {digBusy ? <Loader2 className="size-4 animate-spin" /> : <FileUp className="size-4" />} {digBusy ? "Uploading…" : "Upload file to S3"}
+                </button>
+              </div>
             )}
             <Field label="Description"><textarea value={f.description} onChange={(e) => set("description", e.target.value)} rows={4} placeholder="Fabric, fit, care, what's included…" className={cn(input, "resize-y")} /></Field>
           </div>
@@ -472,7 +543,7 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
             )}
           </div>}
 
-          {!isAffiliate && <div className={section}>
+          {!isAffiliate && !isDigital && <div className={section}>
             {h("Inventory", isVariable && variants.length ? "Stock is set per variant above." : "Leave stock empty if you don't track it.")}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {!(isVariable && variants.length) && <Field label="Stock"><input value={f.stock} onChange={(e) => set("stock", e.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="∞" className={input} /></Field>}
@@ -482,7 +553,7 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
             {totalStock != null && <p className={cn("rounded-xl px-3 py-2 text-xs font-semibold", totalStock === 0 ? "bg-red-500/10 text-red-600" : totalStock <= (Number(f.low_stock) || 5) ? "bg-amber-500/10 text-amber-700" : "bg-emerald-500/10 text-emerald-700")}>{totalStock === 0 ? "Out of stock" : `${totalStock} units in stock${totalStock <= (Number(f.low_stock) || 5) ? " — running low" : ""}`}</p>}
           </div>}
 
-          {!isAffiliate && <div className={section}>
+          {!isAffiliate && !isDigital && <div className={section}>
             {h("Shipping (optional)", "Packed weight and box size, used when you push orders to Shiprocket. Leave empty to use your default package from Seller → Shiprocket.")}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {([["weight", "Weight (kg)", "0.3"], ["length", "Length (cm)", "25"], ["width", "Width (cm)", "20"], ["height", "Height (cm)", "3"]] as const).map(([k, l, ph]) => (

@@ -29,7 +29,8 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
   type SQ = { total: number; shipping: number; gst: number; inclusive: boolean; items: number; discount?: number; coupon?: string | null };
   const [sq, setSq] = useState<SQ | null>(null);
   const [sqErr, setSqErr] = useState("");
-  const [me, setMe] = useState<{ name: string; phone: string | null; email: string | null } | null | undefined>(undefined);
+  type Addr = { line1?: string; landmark?: string; city?: string; state?: string; pincode?: string };
+  const [me, setMe] = useState<{ name: string; phone: string | null; email: string | null; addresses?: { shipping?: Addr; billing?: Addr }; address?: Addr } | null | undefined>(undefined);
   // Coupon: the code sent with every quote; the server says how much it takes off (or why it doesn't apply).
   const [code, setCode] = useState("");
   const [codeIn, setCodeIn] = useState("");
@@ -63,6 +64,15 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
     if (ready && lines.length && window.location.hash === "#address") setTimeout(() => document.getElementById("address")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { fetch("/api/account/me").then((r) => r.json()).then((j) => setMe(j?.user ?? null)).catch(() => setMe(null)); }, []);
+  // Prefill delivery fields from the account shipping address (fallback: billing / flat address).
+  const shipPref: Addr = me?.addresses?.shipping && Object.keys(me.addresses.shipping).length
+    ? me.addresses.shipping
+    : (me?.addresses?.billing && Object.keys(me.addresses.billing).length ? me.addresses.billing : (me?.address ?? {}));
+  useEffect(() => {
+    if (!me) return;
+    const st = String(shipPref.state ?? "").trim();
+    if (st && !stateSel) setStateSel(st.length === 2 ? st : (GST_STATES.find(([, n]) => n.toLowerCase() === st.toLowerCase())?.[0] ?? st));
+  }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function place(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setErr(""); setBusy(true);
@@ -202,11 +212,11 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
               ) : (
                 <input key={`p${me?.phone ?? ""}`} name="phone" required defaultValue={me?.phone?.replace(/^\+?91/, "") ?? ""} inputMode="tel" maxLength={13} placeholder="Mobile number" autoComplete="tel" className={field} />
               )}
-              <input name="line1" required minLength={5} maxLength={250} placeholder="House / flat no., building, street, area" autoComplete="address-line1" className={cn(field, "sm:col-span-2")} />
-              <input name="landmark" maxLength={120} placeholder="Landmark (optional)" autoComplete="address-line2" className={cn(field, "sm:col-span-2")} />
+              <input key={`l1${shipPref.line1 ?? ""}`} name="line1" required minLength={5} maxLength={250} defaultValue={shipPref.line1 ?? ""} placeholder="House / flat no., building, street, area" autoComplete="address-line1" className={cn(field, "sm:col-span-2")} />
+              <input key={`lm${shipPref.landmark ?? ""}`} name="landmark" maxLength={120} defaultValue={shipPref.landmark ?? ""} placeholder="Landmark (optional)" autoComplete="address-line2" className={cn(field, "sm:col-span-2")} />
               <div className="grid grid-cols-[2fr_3fr] gap-2.5 sm:col-span-2">
-                <input name="pincode" required inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} title="6-digit PIN code" placeholder="PIN code" autoComplete="postal-code" onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, "").slice(0, 6); }} className={field} />
-                <input name="city" required minLength={2} maxLength={80} placeholder="City / town" autoComplete="address-level2" className={field} />
+                <input key={`pin${shipPref.pincode ?? ""}`} name="pincode" required inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} title="6-digit PIN code" defaultValue={shipPref.pincode ?? ""} placeholder="PIN code" autoComplete="postal-code" onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, "").slice(0, 6); }} className={field} />
+                <input key={`city${shipPref.city ?? ""}`} name="city" required minLength={2} maxLength={80} defaultValue={shipPref.city ?? ""} placeholder="City / town" autoComplete="address-level2" className={field} />
               </div>
               <select name="state" required value={stateSel} onChange={(e) => setStateSel(e.target.value)} className={cn(field, "sm:col-span-2")}><option value="" disabled>State</option>{GST_STATES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
               <input key={`e${me?.email ?? ""}`} name="email" type="email" defaultValue={me?.email ?? ""} placeholder="Email for order updates (optional)" autoComplete="email" className={cn(field, "sm:col-span-2")} />

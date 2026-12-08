@@ -3,7 +3,11 @@ import { query } from "./db";
 import { hydrateProduct, type Store } from "./catalog";
 
 type RawLine = { id?: unknown; variant?: unknown; qty?: unknown };
-export type PricedItem = { id: number; name: string; variant: string | null; price: number; qty: number; image: string | null; gst_rate: number | null; hsn: string | null; category_id?: number | null; on_sale?: boolean };
+export type PricedItem = {
+  id: number; name: string; variant: string | null; price: number; qty: number; image: string | null;
+  gst_rate: number | null; hsn: string | null; category_id?: number | null; on_sale?: boolean;
+  product_type?: string; digital_files?: { name: string; key: string; bytes?: number | null }[];
+};
 
 /**
  * Turn a shopper's cart into lines priced from the DATABASE (never from the browser):
@@ -33,6 +37,17 @@ export async function priceCart(store: Pick<Store, "id">, raw: unknown): Promise
     let variant: string | null = null;
     let stock = p.stock;
     let label = p.name;
+    if (p.product_type === "affiliate") return { error: `${p.name} is bought on an external site — remove it from your bag.`, status: 422 };
+    if (p.product_type === "digital") {
+      // Digital downloads: qty always 1; no variants.
+      items.push({
+        id: p.id, name: p.name, variant: null, price, qty: 1, image: p.images[0] ?? null,
+        gst_rate: p.gst_rate, hsn: p.hsn, category_id: p.category_id,
+        on_sale: p.compare_price != null && p.compare_price > price,
+        product_type: "digital", digital_files: p.digital_files,
+      });
+      continue;
+    }
     if (p.variants.length) {
       const v = p.variants.find((x) => x.key === l.variant);
       if (!v) return { error: `Choose an option for ${p.name}.`, status: 422 };
@@ -51,6 +66,7 @@ export async function priceCart(store: Pick<Store, "id">, raw: unknown): Promise
       hsn: p.hsn,
       category_id: p.category_id,
       on_sale: p.compare_price != null && p.compare_price > price,
+      product_type: p.product_type,
     });
   }
   const itemsTotal = Math.round(items.reduce((n, i) => n + i.price * i.qty, 0) * 100) / 100;

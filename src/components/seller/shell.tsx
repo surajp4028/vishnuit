@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, CreditCard, TicketPercent, ExternalLink, Globe, FileText, Home, Images, LayoutGrid, LogOut, MessageSquareQuote, Tags, MoreHorizontal, Package, Palette, Settings, ShoppingBag, Truck, UserRound, Users, X } from "lucide-react";
+import { Archive, BarChart3, CreditCard, TicketPercent, ExternalLink, Globe, FileText, Home, Images, LayoutGrid, LogOut, MessageSquareQuote, Tags, MoreHorizontal, Package, Palette, Settings, ShoppingBag, Truck, UserRound, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -20,6 +20,7 @@ const NAV = [
   { href: "/seller/sales", label: "Sales & reports", icon: BarChart3 },
   { href: "/seller/storefront", label: "Storefront", icon: Palette },
   { href: "/seller/media", label: "Media", icon: Images },
+  { href: "/seller/backup", label: "Backup", icon: Archive },
   { href: "/seller/domain", label: "Domain", icon: Globe },
   { href: "/seller/invoices", label: "Invoices", icon: FileText },
   { href: "/seller/billing", label: "Plan & billing", icon: CreditCard },

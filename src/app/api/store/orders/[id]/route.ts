@@ -2,10 +2,10 @@ import { after } from "next/server";
 import { autoPush } from "@/lib/server/shiprocket";
 import { exec, queryOne } from "@/lib/server/db";
 import { requireStoreApi, str } from "@/lib/server/store-auth";
-import { setOrderStatus } from "@/lib/server/order-update";
+import { setOrderPayStatus, setOrderStatus } from "@/lib/server/order-update";
 import { PAY_STATUSES } from "@/lib/order-status";
 
-type Row = { id: number; status: string };
+type Row = { id: number; status: string; pay_status: string };
 
 /** Merchant updates an order: status (with history), payment status, tracking and a private note. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -13,12 +13,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (a instanceof Response) return a;
   const id = Number((await params).id);
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const o = await queryOne<Row>("SELECT id, status FROM store_orders WHERE id=? AND store_id=?", [id, a.store.id]);
+  const o = await queryOne<Row>("SELECT id, status, pay_status FROM store_orders WHERE id=? AND store_id=?", [id, a.store.id]);
   if (!o) return Response.json({ error: "Order not found." }, { status: 404 });
 
   if (typeof b.status === "string" && b.status !== o.status) await setOrderStatus(a.store, id, b.status);
   if (typeof b.pay_status === "string" && (PAY_STATUSES as readonly string[]).includes(b.pay_status)) {
-    await exec("UPDATE store_orders SET pay_status=? WHERE id=?", [b.pay_status, id]);
+    await setOrderPayStatus(a.store, id, b.pay_status);
     if (b.pay_status === "paid" || b.pay_status === "verified") after(() => autoPush(a.store.id, id));
   }
   if (b.tracking && typeof b.tracking === "object") {

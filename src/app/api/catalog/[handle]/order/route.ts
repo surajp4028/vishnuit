@@ -52,21 +52,27 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
   if (name.length < 2) return Response.json({ error: "Enter your name." }, { status: 422 });
   if (!phone) return Response.json({ error: "Enter a valid 10-digit mobile number." }, { status: 422 });
   if (b.email && !email) return Response.json({ error: "Enter a valid email or leave it empty." }, { status: 422 });
-  if (split && line1.length < 5) return Response.json({ error: "Enter your house / flat no. and street." }, { status: 422 });
-  if (split && city.length < 2) return Response.json({ error: "Enter your city or town." }, { status: 422 });
-  if (split && !/^[1-9]\d{5}$/.test(pincode)) return Response.json({ error: "Enter a valid 6-digit PIN code." }, { status: 422 });
-  if (address.length < 10) return Response.json({ error: "Enter your full delivery address." }, { status: 422 });
-  if (!state) return Response.json({ error: "Choose your state." }, { status: 422 });
-  if (!method || (method === "cod" && !store.payments.cod) || (method === "upi" && !store.payments.upi.on) || (method === "razorpay" && !rzpOn)) return Response.json({ error: "Choose an available payment method." }, { status: 422 });
-  if (method === "upi" && !/^[A-Za-z0-9]{8,30}$/.test(utr)) return Response.json({ error: "Enter the UTR / transaction ID from your UPI app (12 digits usually)." }, { status: 422 });
-
   // Prices, options and stock come from the database (same function as checkout's live quote).
   const priced = await priceCart(store, b.items);
   if ("error" in priced) return Response.json({ error: priced.error }, { status: priced.status });
   const { items, itemsTotal } = priced;
+  const digitalOnly = items.length > 0 && items.every((i) => i.product_type === "digital");
+
+  if (!digitalOnly) {
+    if (split && line1.length < 5) return Response.json({ error: "Enter your house / flat no. and street." }, { status: 422 });
+    if (split && city.length < 2) return Response.json({ error: "Enter your city or town." }, { status: 422 });
+    if (split && !/^[1-9]\d{5}$/.test(pincode)) return Response.json({ error: "Enter a valid 6-digit PIN code." }, { status: 422 });
+    if (address.length < 10) return Response.json({ error: "Enter your full delivery address." }, { status: 422 });
+  } else if (!email) {
+    return Response.json({ error: "Enter your email — downloads are sent / unlocked against it." }, { status: 422 });
+  }
+  if (!state) return Response.json({ error: "Choose your state." }, { status: 422 });
+  const shipAddress = digitalOnly && address.length < 10 ? `Digital delivery\n${stateName(state)}` : address;
+  if (!method || (method === "cod" && !store.payments.cod) || (method === "upi" && !store.payments.upi.on) || (method === "razorpay" && !rzpOn)) return Response.json({ error: "Choose an available payment method." }, { status: 422 });
+  if (method === "upi" && !/^[A-Za-z0-9]{8,30}$/.test(utr)) return Response.json({ error: "Enter the UTR / transaction ID from your UPI app (12 digits usually)." }, { status: 422 });
   const ids = [...new Set(items.map((i) => i.id))];
   const minOrder = store.storefront.shipping.minOrder;
-  if (minOrder > 0 && itemsTotal < minOrder) return Response.json({ error: `Minimum order is ₹${minOrder.toLocaleString("en-IN")}. Add a little more to your bag.` }, { status: 422 });
+  if (!digitalOnly && minOrder > 0 && itemsTotal < minOrder) return Response.json({ error: `Minimum order is ₹${minOrder.toLocaleString("en-IN")}. Add a little more to your bag.` }, { status: 422 });
   if (!(itemsTotal > 0)) return Response.json({ error: "Your cart is empty." }, { status: 422 });
   // Coupon: checked again here with the shopper's phone (per-customer & first-order rules); a bad code stops the order
   // so the shopper never pays a different amount from the one they saw.
@@ -109,6 +115,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
     for (const p of fresh) {
       const mine = items.filter((i) => i.id === p.id);
       if (!mine.length) continue;
+      if (p.product_type === "digital") continue; // downloads aren't stocked
       if (p.variants.length) {
         const variants = p.variants.map((v) => {
           const take = mine.filter((i) => i.variant === v.key).reduce((n, i) => n + i.qty, 0);
@@ -129,13 +136,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
     const seller = { name: store.name, legalName: store.tax.legalName, gstin: store.tax.gstin, address: store.contact.address ?? "", phone: store.contact.phone ?? "", email: store.contact.email ?? "", hsn: store.tax.hsn, rate: store.tax.rate, inclusive: store.tax.inclusive };
     await c.execute(
       "INSERT INTO store_orders (store_id, order_no, invoice_no, customer_id, name, phone, email, address, state, ship_to, buyer_gstin, buyer_company, seller, items, items_total, shipping, coupon_code, discount, tax, subtotal, pay_method, utr, rzp_order_id, pay_status, status_log) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-      [store.id, orderNo, invoiceNo, customer.id, name, phone, email, `${address}\n${stateName(state)}`, state, split ? JSON.stringify({ line1, landmark, city, pincode }) : null, gstin, company, JSON.stringify(seller), JSON.stringify(items.map(({ category_id: _c, on_sale: _s, ...i }) => i)), itemsTotal, quote.shipping, applied?.coupon.code ?? null, quote.discount ?? 0, JSON.stringify(quote), subtotal, method, method === "upi" ? utr : null, rzp?.id ?? null, "pending", JSON.stringify([{ s: "new", at: new Date().toISOString() }])],
+      [store.id, orderNo, invoiceNo, customer.id, name, phone, email, digitalOnly ? shipAddress : `${shipAddress}\n${stateName(state)}`, state, !digitalOnly && split ? JSON.stringify({ line1, landmark, city, pincode }) : null, gstin, company, JSON.stringify(seller), JSON.stringify(items.map(({ category_id: _c, on_sale: _s, ...i }) => i)), itemsTotal, quote.shipping, applied?.coupon.code ?? null, quote.discount ?? 0, JSON.stringify(quote), subtotal, method, method === "upi" ? utr : null, rzp?.id ?? null, "pending", JSON.stringify([{ s: "new", at: new Date().toISOString() }])],
     );
   }).catch((e) => { if (e instanceof StockError) stockErr = e.message; else throw e; });
   if (stockErr) return Response.json({ error: stockErr }, { status: 409 });
 
-  // Shiprocket auto-push (if the seller turned it on): COD now; online/UPI orders once they're paid.
-  if (method === "cod") after(async () => { const r = await queryOne<{ id: number }>("SELECT id FROM store_orders WHERE order_no=?", [orderNo]); if (r) await autoPush(store.id, r.id); });
+  // Shiprocket auto-push (if the seller turned it on): COD now; online/UPI orders once they're paid. Skip digital-only.
+  if (method === "cod" && !digitalOnly) after(async () => { const r = await queryOne<{ id: number }>("SELECT id FROM store_orders WHERE order_no=?", [orderNo]); if (r) await autoPush(store.id, r.id); });
   after(async () => {
     const list = items.map((i) => `<tr><td style="padding:6px 0">${esc(i.name)}${i.variant ? ` (${esc(i.variant)})` : ""} × ${i.qty}</td><td style="text-align:right">₹${(i.price * i.qty).toLocaleString("en-IN")}</td></tr>`).join("");
     const extra = `${quote.discount ? `<tr><td style="padding:6px 0;color:#666">Discount (${esc(quote.coupon)})</td><td style="text-align:right">− ₹${quote.discount.toLocaleString("en-IN")}</td></tr>` : ""}${quote.shipping ? `<tr><td style="padding:6px 0;color:#666">Shipping</td><td style="text-align:right">₹${quote.shipping.toLocaleString("en-IN")}</td></tr>` : ""}${quote.gst && !quote.inclusive ? `<tr><td style="padding:6px 0;color:#666">GST @ ${quote.rate}%</td><td style="text-align:right">₹${quote.gst.toLocaleString("en-IN")}</td></tr>` : ""}`;

@@ -166,7 +166,7 @@ export function MediaPicker({ open, onClose, onPick, multiple = true, kind = "pr
           {!isVideo && <button onClick={() => setAll(true)} className={cn("rounded-full px-3 py-1.5 font-semibold", all ? "bg-foreground text-background" : "text-muted")}>All media</button>}
           {err && <span className="ml-auto text-red-500">{err}</span>}
         </div>
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
             {ups.map((u) => (
               <div key={u.id} className="relative grid aspect-square place-items-center overflow-hidden rounded-xl border border-border bg-foreground/[.03]">

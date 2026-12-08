@@ -1,6 +1,7 @@
 import "server-only";
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { Readable } from "node:stream";
 
 let client: S3Client | null = null;
 const s3 = () =>
@@ -60,6 +61,39 @@ export function signedUrl(key: string, seconds = 300, downloadName?: string, dis
     }),
     { expiresIn: seconds },
   );
+}
+
+/** Read an object into a Buffer (for backup packaging / excel media). */
+export async function getObjectBytes(key: string): Promise<Buffer | null> {
+  try {
+    const r = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+    const body = r.Body;
+    if (!body) return null;
+    if (Buffer.isBuffer(body)) return body;
+    if (body instanceof Uint8Array) return Buffer.from(body);
+    const stream = body as Readable;
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    return Buffer.concat(chunks);
+  } catch {
+    return null;
+  }
+}
+
+/** List object keys under a prefix (paginated). */
+export async function listKeys(prefix: string, max = 1000): Promise<{ key: string; size: number; modified?: Date }[]> {
+  const out: { key: string; size: number; modified?: Date }[] = [];
+  let token: string | undefined;
+  do {
+    const r = await s3().send(new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token, MaxKeys: Math.min(1000, max - out.length) }));
+    for (const o of r.Contents ?? []) {
+      if (!o.Key || o.Key.endsWith("/")) continue;
+      out.push({ key: o.Key, size: o.Size ?? 0, modified: o.LastModified });
+      if (out.length >= max) return out;
+    }
+    token = r.IsTruncated ? r.NextContinuationToken : undefined;
+  } while (token);
+  return out;
 }
 
 /* ---------- Folder layout (set in env; defaults keep today's paths) ----------

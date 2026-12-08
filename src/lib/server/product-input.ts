@@ -2,6 +2,7 @@ import "server-only";
 import { num, str } from "./store-auth";
 import { isCatalogKey } from "./s3";
 import { query } from "./db";
+import { normalizeDigitalFiles } from "./digital";
 
 
 
@@ -19,8 +20,8 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
   const name = str(b.name, 160);
   if (name.length < 2) return { error: "Enter the product name." } as const;
   const rawType = str(b.product_type, 20);
-  let product_type: "simple" | "variable" | "affiliate" =
-    rawType === "variable" || rawType === "affiliate" || rawType === "simple" ? rawType : "simple";
+  let product_type: "simple" | "variable" | "affiliate" | "digital" =
+    rawType === "variable" || rawType === "affiliate" || rawType === "digital" || rawType === "simple" ? rawType : "simple";
 
   const price = num(b.price);
   if (price == null || price <= 0 || price > MAX_PRICE) return { error: "Enter a valid price (more than ₹0, up to ₹1,00,00,000)." } as const;
@@ -36,6 +37,9 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
     if (!/^https?:\/\//i.test(url)) return { error: "Enter a full affiliate link starting with https://" } as const;
     affiliate_url = url;
   }
+
+  const digital_files = product_type === "digital" ? normalizeDigitalFiles(b.digital_files, storeCode) : [];
+  if (product_type === "digital" && !digital_files.length) return { error: "Add at least one downloadable file for a digital product." } as const;
 
   let options = (Array.isArray(b.options) ? b.options : [])
     .map((o: { name?: unknown; values?: unknown; swatches?: unknown }) => {
@@ -84,7 +88,7 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
   const box = { w: dim(b.weight, 100), l: dim(b.length, 300), b: dim(b.width, 300), h: dim(b.height, 300) };
   if (box.w === undefined) return { error: "Weight should be a number in kg (e.g. 0.3), up to 100." } as const;
   if (box.l === undefined || box.b === undefined || box.h === undefined) return { error: "Length, width and height should be in cm, up to 300." } as const;
-  const ship_box = product_type === "affiliate" ? null : (Object.values(box).some((v) => v != null) ? box : null);
+  const ship_box = product_type === "affiliate" || product_type === "digital" ? null : (Object.values(box).some((v) => v != null) ? box : null);
   // Size chart is an uploaded image key (store default applies when empty).
   const sizeRaw = b.size_chart === null || b.size_chart === "" ? null : str(b.size_chart, 400);
   const size_chart = sizeRaw ? (isCatalogKey(sizeRaw, storeCode) ? sizeRaw : null) : null;
@@ -93,7 +97,7 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
     data: {
       name, price, compare_price: compare && compare > price ? compare : null,
       description: str(b.description, 10000) || null, sku: str(b.sku, 60) || null,
-      stock: product_type === "variable" || product_type === "affiliate" ? null : stockRaw,
+      stock: product_type === "variable" || product_type === "affiliate" || product_type === "digital" ? null : stockRaw,
       category_id: cat && categoryIds.includes(cat) ? cat : null,
       images, options, variants,
       status: b.status === "draft" ? "draft" : "active",
@@ -101,10 +105,11 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
       gst_rate: gstIn, hsn, ship_box,
       video: isCatalogKey(b.video, storeCode, "video") ? (b.video as string) : null,
       related: [...new Set((Array.isArray(b.related) ? b.related : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 12),
-      low_stock: product_type === "affiliate" ? null : (b.low_stock === "" || b.low_stock == null ? null : Math.min(9999, Math.max(0, Math.floor(Number(b.low_stock) || 0)))),
+      low_stock: product_type === "affiliate" || product_type === "digital" ? null : (b.low_stock === "" || b.low_stock == null ? null : Math.min(9999, Math.max(0, Math.floor(Number(b.low_stock) || 0)))),
       product_type,
       affiliate_url,
       size_chart,
+      digital_files,
     },
   } as const;
 }

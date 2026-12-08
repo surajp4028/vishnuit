@@ -1,6 +1,8 @@
 /** Shared catalog types safe for client + server (no DB / server-only). */
 
-export type ProductType = "simple" | "variable" | "affiliate";
+export type ProductType = "simple" | "variable" | "affiliate" | "digital";
+
+export type DigitalFile = { name: string; key: string; bytes?: number | null };
 
 export type Product = {
   id: number;
@@ -25,9 +27,11 @@ export type Product = {
   ship_box: { w: number | null; l: number | null; b: number | null; h: number | null } | null;
   related: number[];
   video: string | null;
-  /** simple = single SKU; variable = options/variants; affiliate = external buy link. */
+  /** simple = single SKU; variable = options/variants; affiliate = external buy link; digital = S3 downloadables. */
   product_type: ProductType;
   affiliate_url: string | null;
   /** Optional size-chart image key. Overrides the store common chart when set. */
   size_chart: string | null;
+  /** Downloadable files on S3 (kind=digital). Only for product_type=digital. */
+  digital_files: DigitalFile[];
 };
