@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  BadgeIndianRupee, Briefcase, ExternalLink, FileText, HelpCircle, Inbox, LayoutDashboard, LogOut, Megaphone, Menu, SlidersHorizontal, Store, TicketPercent, MessageSquareQuote, Settings, Sparkles, Star, Users, Wallet, X,
+  BadgeIndianRupee, Briefcase, PackageOpen, ExternalLink, FileText, HelpCircle, Inbox, LayoutDashboard, LogOut, Megaphone, Menu, SlidersHorizontal, Store, TicketPercent, MessageSquareQuote, Settings, Sparkles, Star, Users, Wallet, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -32,7 +32,10 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     { href: "/admin/c/faqs", label: "FAQs", icon: HelpCircle },
     { href: "/admin/c/brands", label: "Brands & Partners", icon: Star },
   ] },
-  { title: "System", items: [{ href: "/admin/settings", label: "Settings & Branding", icon: Settings }] },
+  { title: "System", items: [
+    { href: "/admin/ashwa-releases", label: "Ashwa Releases", icon: PackageOpen },
+    { href: "/admin/settings", label: "Settings & Branding", icon: Settings },
+  ] },
 ];
 
 export function AdminShell({ admin, newLeads, children }: { admin: { name: string; email: string }; newLeads: number; children: React.ReactNode }) {

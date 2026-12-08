@@ -130,6 +130,22 @@ for (const sql of [
   "ALTER TABLE store_products ADD COLUMN size_chart TEXT NULL AFTER affiliate_url",
   // Store-level common size chart image (products may override via store_products.size_chart).
   "ALTER TABLE stores ADD COLUMN size_chart_key VARCHAR(400) NULL AFTER banner_key",
+  // Self-hosted Ashwa release zips (S3 key or local file), served to installs' one-click updater.
+  `CREATE TABLE IF NOT EXISTS ashwa_releases (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    version VARCHAR(32) NOT NULL,
+    changelog TEXT NULL,
+    min_php VARCHAR(10) NOT NULL DEFAULT '8.1',
+    sha256 CHAR(64) NOT NULL,
+    size INT NOT NULL,
+    storage VARCHAR(8) NOT NULL DEFAULT 's3',
+    file_key VARCHAR(400) NOT NULL,
+    is_latest TINYINT(1) NOT NULL DEFAULT 0,
+    downloads INT NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_version (version),
+    INDEX (is_latest)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ]) {
   try { await conn.query(sql); console.log("✓ migrated:", sql.slice(0, 60)); }
   catch (e) { if (!["ER_DUP_FIELDNAME", "ER_DUP_KEYNAME"].includes((e as { code?: string }).code ?? "")) throw e; }

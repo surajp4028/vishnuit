@@ -6,6 +6,7 @@ import { FlipWords } from "@/components/ui/flip-words";
 import { FaqAccordion } from "@/components/sections/interactive";
 import { LaptopFrame, PhoneFrame, STORE_FEATURES, STORE_STEPS, StoreMockup, StorePlans, DEMO_STORE_URL, DEMO_DOMAIN, DemoLinks } from "@/components/sections/store-builder";
 import { getCatalogConfig, PLAN_KEYS } from "@/lib/server/catalog";
+import { AshwaDownload } from "@/components/sections/ashwa-download";
 
 export const metadata: Metadata = {
   title: "Online Store Builder for Indian Sellers — Vishnu Stores",
@@ -57,6 +58,8 @@ export default async function OnlineStorePage() {
           <div className="rise" style={{ animationDelay: ".12s" }}><StoreMockup size="lg" /></div>
         </div>
       </section>
+
+      <AshwaDownload />
 
       {/* three phones */}
       <section className="container-x py-16 md:py-24">

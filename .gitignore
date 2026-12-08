@@ -9,5 +9,8 @@ next-env.d.ts
 public/uploads
 brand-kit/
 
-# Standalone PHP store — never commit
-Ashwa/
+# Standalone PHP store — never commit (anchored: core.ignorecase would also match src/app/api/ashwa/)
+/Ashwa/
+
+# Local fallback for Ashwa release zips when S3 is not configured
+/.ashwa-releases/
