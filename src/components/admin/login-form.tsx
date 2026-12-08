@@ -27,8 +27,8 @@ export function LoginForm() {
       setLoading(false);
       return;
     }
-    router.replace("/admin");
-    router.refresh();
+    // Hard navigate so a stuck RSC/HMR soft-refresh can't leave the form spinning.
+    window.location.assign("/admin");
   }
   const input = "w-full rounded-xl border border-border bg-background px-4 py-3 text-sm outline-none focus:border-accent focus:ring-4 focus:ring-[var(--ring)]";
   return (

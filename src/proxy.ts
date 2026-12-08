@@ -96,5 +96,6 @@ export async function proxy(req: NextRequest) {
   return NextResponse.rewrite(url);
 }
 
-// Everything except Next's own files and API routes.
-export const config = { matcher: ["/((?!_next/static|_next/image|api/).*)"] };
+// Everything except Next internals (HMR/static/image) and API routes.
+// Matching /_next/hmr used to run this proxy on every Fast Refresh tick.
+export const config = { matcher: ["/((?!_next/|api/).*)"] };
