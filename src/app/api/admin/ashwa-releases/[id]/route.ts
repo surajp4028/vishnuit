@@ -13,6 +13,7 @@ export async function PATCH(_req: Request, ctx: Ctx) {
   const r = await find(ctx);
   if (!r) return Response.json({ error: "Release not found" }, { status: 404 });
   await markLatest(r.id);
+  revalidatePath("/ashwa");
   revalidatePath("/online-store");
   return Response.json({ ok: true });
 }
@@ -25,6 +26,7 @@ export async function DELETE(_req: Request, ctx: Ctx) {
   const del = await deleteRelease(r);
   const cfg = await getDownloadConfig();
   if (cfg.mode === "pinned" && cfg.version === r.version) await setDownloadConfig({ ...cfg, mode: "latest", version: "" });
+  revalidatePath("/ashwa");
   revalidatePath("/online-store");
   return Response.json({
     ok: true,

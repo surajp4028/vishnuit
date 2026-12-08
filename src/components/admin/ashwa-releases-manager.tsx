@@ -49,7 +49,7 @@ export function AshwaReleasesManager({ rows, config, s3 }: { rows: AshwaRelease[
     setCfgMsg(null);
     const r = await fetch("/api/admin/ashwa-releases", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cfg) });
     const j = await r.json().catch(() => ({}));
-    setCfgMsg(r.ok ? { ok: true, t: "Saved — /online-store updated." } : { ok: false, t: j.error || "Could not save" });
+    setCfgMsg(r.ok ? { ok: true, t: "Saved — /ashwa download page updated." } : { ok: false, t: j.error || "Could not save" });
     if (r.ok) router.refresh();
   }
 
@@ -78,7 +78,7 @@ export function AshwaReleasesManager({ rows, config, s3 }: { rows: AshwaRelease[
 
       <div className="grid gap-4 rounded-2xl border border-border bg-card p-5 md:grid-cols-[1fr_auto]" data-download-config>
         <div>
-          <p className="font-semibold">Download on /online-store</p>
+          <p className="font-semibold">Download on /ashwa</p>
           <p className="mt-0.5 text-sm text-muted">Choose which zip the public page offers.</p>
           <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
             <label className="flex items-center gap-2"><input type="checkbox" checked={cfg.enabled} onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })} className="size-4" /> Show download section</label>
@@ -96,7 +96,7 @@ export function AshwaReleasesManager({ rows, config, s3 }: { rows: AshwaRelease[
           {cfgMsg && <p className={cn("mt-3 text-sm font-medium", cfgMsg.ok ? "text-emerald-600" : "text-red-500")}>{cfgMsg.t}</p>}
         </div>
         <div className="flex items-end gap-2">
-          <a href="/online-store#download-ashwa" target="_blank" className="inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2.5 text-sm font-semibold"><ExternalLink className="size-4" /> View page</a>
+          <a href="/ashwa#download-ashwa" target="_blank" className="inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2.5 text-sm font-semibold"><ExternalLink className="size-4" /> View page</a>
           <button onClick={saveCfg} className="rounded-full bg-foreground px-5 py-2.5 text-sm font-semibold text-background">Save</button>
         </div>
       </div>

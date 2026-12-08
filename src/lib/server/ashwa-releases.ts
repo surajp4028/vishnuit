@@ -46,7 +46,7 @@ export async function setDownloadConfig(c: AshwaDownloadConfig) {
   await exec("REPLACE INTO settings (k, v) VALUES (?, ?)", [CONFIG_KEY, JSON.stringify(c)]);
 }
 
-/** The release /online-store offers: the pinned one when set and still present, else the latest. */
+/** The release /ashwa offers: the pinned one when set and still present, else the latest. */
 export async function publicRelease() {
   const cfg = await getDownloadConfig();
   if (!cfg.enabled) return { cfg, release: null };

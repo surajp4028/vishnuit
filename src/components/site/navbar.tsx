@@ -6,15 +6,17 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, ChevronDown, Menu, Store, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Menu, Store, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Icon } from "@/components/icon";
 
 type NavService = { slug: string; title: string; category: string; icon: string; short: string };
+type Product = { href: string; title: string; desc: string; badge?: string; icon?: LucideIcon; image?: string };
 /** Our own products (SaaS). Add future ones here — they appear under "Our products" in the Services menu. */
-const PRODUCTS = [
+const PRODUCTS: Product[] = [
   { href: "/online-store", title: "Online Store", desc: "Your own catalogue, COD & UPI orders, GST invoices", icon: Store, badge: "NEW" },
+  { href: "/ashwa", title: "Ashwa", desc: "Self-hosted PHP store — one-click updates from Seller → Tools", image: "/brand/ashwa-mark.png", badge: "SELF-HOSTED" },
 ];
 
 const LINKS = [
@@ -149,7 +151,9 @@ export function Navbar({ logoLight, logoDark, name, services, ctaHref = "/contac
                     {PRODUCTS.map((p) => (
                       <li key={p.href}>
                         <Link href={p.href} onClick={() => setMega(false)} className="group flex items-start gap-3 rounded-xl p-2 transition hover:bg-foreground/5">
-                          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent to-accent-2 text-white shadow-md"><p.icon className="size-4" /></span>
+                          <span className={cn("grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl shadow-md", p.image ? "bg-white ring-1 ring-border" : "bg-gradient-to-br from-accent to-accent-2 text-white")}>
+                            {p.image ? <Image src={p.image} alt="" width={28} height={28} className="size-7 object-contain" /> : p.icon ? <p.icon className="size-4" /> : null}
+                          </span>
                           <span className="min-w-0">
                             <span className="flex items-center gap-1.5 text-sm font-semibold">{p.title}{p.badge && <span className="rounded-full bg-amber-400/20 px-1.5 py-px text-[9px] font-extrabold tracking-wider text-amber-600">{p.badge}</span>}</span>
                             <span className="mt-0.5 block text-xs leading-snug text-muted">{p.desc}</span>
@@ -252,7 +256,9 @@ export function Navbar({ logoLight, logoDark, name, services, ctaHref = "/contac
                   <div className="space-y-2">
                     {PRODUCTS.map((p) => (
                       <Link key={p.href} href={p.href} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-2xl border border-border bg-card px-3 py-3 transition active:scale-[.98]">
-                        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-white shadow-[0_8px_18px_-8px_rgba(37,99,235,.7)]"><p.icon className="size-4" /></span>
+                        <span className={cn("grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl", p.image ? "bg-white ring-1 ring-border" : "bg-accent text-white shadow-[0_8px_18px_-8px_rgba(37,99,235,.7)]")}>
+                          {p.image ? <Image src={p.image} alt="" width={32} height={32} className="size-8 object-contain" /> : p.icon ? <p.icon className="size-4" /> : null}
+                        </span>
                         <span className="min-w-0"><span className="flex items-center gap-1.5 text-sm font-semibold">{p.title}{p.badge && <span className="rounded-full bg-amber-400/20 px-1.5 py-px text-[9px] font-extrabold text-amber-600">{p.badge}</span>}</span><span className="block truncate text-xs text-muted">{p.desc}</span></span>
                       </Link>
                     ))}

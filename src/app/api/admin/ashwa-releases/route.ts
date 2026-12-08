@@ -29,11 +29,12 @@ export async function POST(req: Request) {
   if (inZip !== version) return Response.json({ error: `This zip is Ashwa ${inZip}, not ${version}. Set ASHWA_VERSION to '${version}' in includes/bootstrap.php and rebuild (php bin/build-release.php).` }, { status: 422 });
   if (await releaseByVersion(version)) return Response.json({ error: `Version ${version} already exists — bump the version` }, { status: 409 });
   const r = await createRelease({ version, changelog, minPhp, latest, zip });
+  revalidatePath("/ashwa");
   revalidatePath("/online-store");
   return Response.json({ ok: true, ...r });
 }
 
-/** Which release /online-store offers. */
+/** Which release /ashwa offers. */
 export async function PUT(req: Request) {
   const a = await requireAdminApi();
   if (a instanceof Response) return a;
@@ -42,6 +43,7 @@ export async function PUT(req: Request) {
   const version = String(b.version ?? "").trim();
   if (mode === "pinned" && !(await releaseByVersion(version))) return Response.json({ error: "Pick a release to pin" }, { status: 422 });
   await setDownloadConfig({ enabled: b.enabled !== false, mode, version: mode === "pinned" ? version : "" });
+  revalidatePath("/ashwa");
   revalidatePath("/online-store");
   return Response.json({ ok: true });
 }

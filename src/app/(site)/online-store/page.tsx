@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Check, Globe, Lock, Palette, ShieldCheck, Sparkles, Truck, Wallet } from "lucide-react";
 import { Reveal } from "@/components/reveal";
@@ -6,8 +7,6 @@ import { FlipWords } from "@/components/ui/flip-words";
 import { FaqAccordion } from "@/components/sections/interactive";
 import { LaptopFrame, PhoneFrame, STORE_FEATURES, STORE_STEPS, StoreMockup, StorePlans, DEMO_STORE_URL, DEMO_DOMAIN, DemoLinks } from "@/components/sections/store-builder";
 import { getCatalogConfig, PLAN_KEYS } from "@/lib/server/catalog";
-import { AshwaDownload } from "@/components/sections/ashwa-download";
-
 export const metadata: Metadata = {
   title: "Online Store Builder for Indian Sellers — Vishnu Stores",
   description: "Create your own online store in 5 minutes: catalogue link, COD & UPI orders, GST invoices, delivery tracking and WhatsApp-ready product links. Free plan, 0% commission.",
@@ -59,7 +58,22 @@ export default async function OnlineStorePage() {
         </div>
       </section>
 
-      <AshwaDownload />
+      {/* Self-hosted edition lives on /ashwa */}
+      <section className="container-x py-8 md:py-10">
+        <Link href="/ashwa" className="group flex flex-wrap items-center justify-between gap-4 rounded-[1.75rem] border border-border bg-card px-5 py-5 transition hover:border-accent/40 sm:px-7">
+          <div className="flex min-w-0 items-center gap-4">
+            <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-2xl bg-white ring-1 ring-border">
+              <Image src="/brand/ashwa-mark.png" alt="" width={36} height={36} className="size-9 object-contain" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold tracking-[3px] text-accent">SELF-HOSTED</p>
+              <p className="font-display text-lg font-extrabold tracking-tight sm:text-xl">Prefer your own server? Meet Ashwa</p>
+              <p className="mt-0.5 text-sm text-muted">Same seller desk, on PHP hosting you control — with one-click updates.</p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent">Open Ashwa <ArrowRight className="size-4 transition group-hover:translate-x-0.5" /></span>
+        </Link>
+      </section>
 
       {/* three phones */}
       <section className="container-x py-16 md:py-24">
