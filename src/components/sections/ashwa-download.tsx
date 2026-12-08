@@ -30,24 +30,24 @@ export async function AshwaDownload() {
         </Reveal>
 
         {/* Big device composition — matches Online Store scale */}
-        <div className="relative mx-auto mt-16 w-full max-w-[720px] pt-4 pb-[8%]">
+        <div className="relative mx-auto mt-16 w-full max-w-[920px] pt-4 pb-[8%]">
           <Reveal>
-            <LaptopFrame src="/ashwa/storefront.webp" alt="Ashwa storefront" className="ml-auto w-[88%]" />
-            <PhoneFrame src="/ashwa/phone-home.webp" alt="Ashwa storefront on phone" className="absolute bottom-0 left-0 w-[28%] drop-shadow-[0_28px_40px_rgba(15,23,42,.45)] sm:left-[1%] sm:w-[24%]" />
+            <LaptopFrame src="/ashwa/storefront.webp" alt="Ashwa storefront" className="ml-auto w-[90%]" />
+            <PhoneFrame src="/ashwa/phone-home.webp" alt="Ashwa storefront on phone" className="absolute bottom-0 left-0 w-[30%] drop-shadow-[0_28px_40px_rgba(15,23,42,.45)] sm:left-0 sm:w-[26%]" />
           </Reveal>
         </div>
 
         {/* Three real phone views */}
-        <div className="mt-20 grid items-end gap-10 sm:grid-cols-3 sm:gap-8">
+        <div className="mt-20 grid items-end gap-10 sm:grid-cols-3 sm:gap-6 lg:gap-10">
           {[
             ["/ashwa/phone-home.webp", "Home on phone", "Banners, categories, bestsellers — shoppers buy here."],
             ["/ashwa/phone-product.webp", "Product page", "Gallery, sizes, offer and sticky Buy now."],
             ["/ashwa/phone-seller.webp", "Seller orders", "Confirm, pack and ship from your pocket."],
           ].map(([src, t, d], i) => (
             <Reveal key={t} delay={i * 0.07}>
-              <PhoneFrame src={src} alt={t} className={`mx-auto w-[230px] ${i === 1 ? "sm:-translate-y-10" : ""}`} />
-              <p className="mt-7 text-center font-display text-xl font-bold">{t}</p>
-              <p className="mt-1.5 text-center text-sm text-muted">{d}</p>
+              <PhoneFrame src={src} alt={t} className={`mx-auto w-[250px] sm:w-[min(100%,280px)] ${i === 1 ? "sm:-translate-y-12" : ""}`} />
+              <p className="mt-8 text-center font-display text-xl font-bold sm:text-2xl">{t}</p>
+              <p className="mt-2 text-center text-sm text-muted sm:text-[15px]">{d}</p>
             </Reveal>
           ))}
         </div>

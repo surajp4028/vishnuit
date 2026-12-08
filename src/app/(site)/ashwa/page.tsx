@@ -72,9 +72,9 @@ export default async function AshwaPage() {
             </p>
           </div>
 
-          <div className="rise relative mx-auto w-full max-w-[640px] pt-6 pb-[7%]" style={{ animationDelay: ".12s" }}>
-            <LaptopFrame src="/ashwa/storefront.webp" alt="Ashwa storefront on a laptop" className="ml-auto w-[86%]" />
-            <PhoneFrame src="/ashwa/phone-home.webp" alt="Ashwa on phone" className="absolute bottom-0 left-0 w-[27%] drop-shadow-[0_25px_35px_rgba(15,23,42,.4)] sm:left-[2%] sm:w-[23%]" />
+          <div className="rise relative mx-auto w-full max-w-[720px] pt-6 pb-[7%]" style={{ animationDelay: ".12s" }}>
+            <LaptopFrame src="/ashwa/storefront.webp" alt="Ashwa storefront on a laptop" className="ml-auto w-[88%]" />
+            <PhoneFrame src="/ashwa/phone-home.webp" alt="Ashwa on phone" className="absolute bottom-0 left-0 w-[28%] drop-shadow-[0_25px_35px_rgba(15,23,42,.4)] sm:left-[1%] sm:w-[24%]" />
           </div>
         </div>
       </section>
