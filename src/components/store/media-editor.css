@@ -1,0 +1,326 @@
+/* Ultra premium Media Editor shell — shared look with Ashwa */
+.vme {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  color: #f4f5f7;
+  background:
+    radial-gradient(1200px 600px at 20% -10%, rgba(59, 98, 255, 0.18), transparent 55%),
+    radial-gradient(900px 500px at 100% 100%, rgba(16, 185, 129, 0.08), transparent 50%),
+    #07080c;
+  font-family: var(--font-sans, "Plus Jakarta Sans", Inter, system-ui, sans-serif);
+  animation: vme-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes vme-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.vme-head {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-shrink: 0;
+  padding: 0.85rem 1.1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(8, 10, 16, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.vme-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.12s;
+}
+.vme-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.vme-kicker {
+  margin: 0;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.42);
+}
+.vme-title {
+  margin: 0.15rem 0 0;
+  font-family: var(--font-display, "Instrument Serif", Georgia, serif);
+  font-size: 1.25rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 46vw;
+}
+.vme-tabs {
+  display: none;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+  padding: 0.22rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+@media (min-width: 640px) {
+  .vme-tabs { display: inline-flex; }
+}
+.vme-tab {
+  border: 0;
+  cursor: pointer;
+  border-radius: 999px;
+  padding: 0.45rem 0.95rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+  background: transparent;
+}
+.vme-tab.is-on {
+  color: #0a0b10;
+  background: #fff;
+  box-shadow: 0 8px 24px -12px rgba(255, 255, 255, 0.55);
+}
+.vme-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+@media (min-width: 1024px) {
+  .vme-body { flex-direction: row; }
+}
+.vme-stage-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem 1.1rem 1.25rem;
+  background:
+    radial-gradient(ellipse at center, #151925 0%, transparent 68%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent 40%);
+}
+.vme-stage {
+  position: relative;
+  overflow: hidden;
+  width: min(100%, min(74vh, 760px));
+  aspect-ratio: 1;
+  border-radius: 1.35rem;
+  background: #0c0e14;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 40px 100px -40px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  touch-action: none;
+}
+.vme-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.vme-ring {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.48);
+  border: 1.5px solid rgba(255, 255, 255, 0.88);
+  overflow: hidden;
+}
+.vme-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.35;
+  background-image:
+    linear-gradient(to right, transparent 33.33%, rgba(255, 255, 255, 0.4) 33.33%, rgba(255, 255, 255, 0.4) calc(33.33% + 1px), transparent calc(33.33% + 1px), transparent 66.66%, rgba(255, 255, 255, 0.4) 66.66%, rgba(255, 255, 255, 0.4) calc(66.66% + 1px), transparent calc(66.66% + 1px)),
+    linear-gradient(to bottom, transparent 33.33%, rgba(255, 255, 255, 0.4) 33.33%, rgba(255, 255, 255, 0.4) calc(33.33% + 1px), transparent calc(33.33% + 1px), transparent 66.66%, rgba(255, 255, 255, 0.4) 66.66%, rgba(255, 255, 255, 0.4) calc(66.66% + 1px), transparent calc(66.66% + 1px));
+}
+.vme-side {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  max-height: 44vh;
+  width: 100%;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, #10131b, #0c0e14);
+}
+@media (min-width: 1024px) {
+  .vme-side {
+    max-height: none;
+    width: 360px;
+    border-top: 0;
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+  }
+}
+.vme-tabs-m {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+@media (min-width: 640px) {
+  .vme-tabs-m { display: none; }
+}
+.vme-panel {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1.05rem 1.1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+.vme-sec-label {
+  margin: 0 0 0.55rem;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.38);
+}
+.vme-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.vme-chip {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+  border-radius: 999px;
+  padding: 0.42rem 0.78rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.04);
+}
+.vme-chip.is-on {
+  color: #0a0b10;
+  background: #fff;
+  border-color: #fff;
+  box-shadow: 0 10px 28px -16px rgba(255, 255, 255, 0.7);
+}
+.vme-frames {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+.vme-frame {
+  text-align: left;
+  cursor: pointer;
+  border-radius: 1rem;
+  padding: 0.8rem 0.85rem;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.035);
+}
+.vme-frame.is-on {
+  border-color: rgba(255, 255, 255, 0.85);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
+}
+.vme-frame strong {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #fff;
+}
+.vme-frame span {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.65rem;
+  color: rgba(255, 255, 255, 0.45);
+  line-height: 1.35;
+}
+.vme-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+.vme-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+  border-radius: 0.85rem;
+  padding: 0.65rem 0.5rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.04);
+}
+.vme-slider-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.4rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+.vme-slider-row span:first-child { color: rgba(255, 255, 255, 0.7); }
+.vme-slider-row span:last-child { color: rgba(255, 255, 255, 0.4); font-variant-numeric: tabular-nums; }
+.vme-slider input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  outline: none;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.12));
+}
+.vme-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #fff;
+  border: 0;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.vme-foot {
+  flex-shrink: 0;
+  padding: 0.85rem 1rem 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.25);
+}
+.vme-hint {
+  margin: 0 0 0.65rem;
+  font-size: 0.68rem;
+  color: rgba(255, 255, 255, 0.42);
+}
+.vme-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.vme-btn {
+  border-radius: 999px;
+  padding: 0.78rem 0.9rem;
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+.vme-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.vme-btn-ghost {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+}
+.vme-btn-solid {
+  border: 0;
+  color: #0a0b10;
+  background: #fff;
+  box-shadow: 0 14px 36px -18px rgba(255, 255, 255, 0.65);
+}

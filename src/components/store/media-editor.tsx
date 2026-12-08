@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X, RotateCw, FlipHorizontal2, FlipVertical2, Sparkles } from "lucide-react";
-import { cn } from "@/lib/utils";
+import "./media-editor.css";
 
 type MediaItem = { key: string; url: string; kind: string; name?: string };
 
@@ -24,6 +24,7 @@ const FRAMES = [
   { id: "story", label: "Story", ratio: "9:16", size: 1080, hint: "Reels / stories" },
   { id: "banner", label: "Banner", ratio: "16:9", size: 2000, hint: "Home banner" },
   { id: "wide", label: "Wide", ratio: "2:1", size: 1800, hint: "Hero strip" },
+  { id: "portrait", label: "Portrait", ratio: "4:5", size: 1440, hint: "Feed post" },
   { id: "favicon", label: "Favicon", ratio: "1:1", size: 512, hint: "Browser icon" },
   { id: "logo", label: "Logo", ratio: "1:1", size: 800, hint: "Store mark" },
 ] as const;
@@ -279,33 +280,32 @@ export function MediaEditor({
   }
 
   const Slider = ({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) => (
-    <label className="block">
-      <div className="mb-1 flex justify-between text-[11px] font-semibold"><span className="text-white/70">{label}</span><span className="tabular-nums text-white/45">{value}</span></div>
-      <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-white" />
+    <label className="vme-slider">
+      <div className="vme-slider-row"><span>{label}</span><span>{value}</span></div>
+      <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} />
     </label>
   );
 
   return (
-    <div className="fixed inset-0 z-[130] flex flex-col bg-[#0b0d12] text-white">
-      <header className="flex shrink-0 items-center gap-3 border-b border-white/10 px-3 py-2.5 sm:px-4">
-        <button type="button" onClick={onClose} aria-label="Close" className="grid size-10 place-items-center rounded-full hover:bg-white/10"><X className="size-5" /></button>
-        <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-bold tracking-[0.18em] text-white/50 uppercase">Media editor</p>
-          <p className="truncate font-display text-base font-bold sm:text-lg">{item.name || "Edit image"}</p>
+    <div className="vme" role="dialog" aria-modal="true">
+      <header className="vme-head">
+        <button type="button" onClick={onClose} aria-label="Close" className="vme-icon-btn"><X className="size-5" /></button>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <p className="vme-kicker">Studio</p>
+          <p className="vme-title">{item.name || "Edit image"}</p>
         </div>
-        <div className="hidden items-center gap-1.5 sm:flex">
+        <div className="vme-tabs">
           {(["crop", "adjust", "effects"] as const).map((t) => (
-            <button key={t} type="button" onClick={() => setTab(t)} className={cn("rounded-full px-3 py-1.5 text-xs font-semibold capitalize", tab === t ? "bg-white text-black" : "text-white/60 hover:bg-white/10")}>{t}</button>
+            <button key={t} type="button" onClick={() => setTab(t)} className={`vme-tab${tab === t ? " is-on" : ""}`}>{t}</button>
           ))}
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <div className="relative flex min-h-0 flex-1 items-center justify-center bg-[radial-gradient(ellipse_at_center,#1a1d27_0%,#0b0d12_70%)] p-3 sm:p-5">
+      <div className="vme-body">
+        <div className="vme-stage-wrap">
           <div
             ref={stageRef}
-            className="relative max-h-full max-w-full overflow-hidden rounded-2xl shadow-2xl shadow-black/50"
-            style={{ aspectRatio: "1", width: "min(100%, min(72vh, 720px))" }}
+            className="vme-stage"
             onPointerDown={(e) => { drag.current = { on: true, lx: e.clientX, ly: e.clientY }; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); }}
             onPointerMove={(e) => {
               if (!drag.current.on || !canvasRef.current || !stageRef.current) return;
@@ -318,52 +318,52 @@ export function MediaEditor({
             onPointerCancel={() => { drag.current.on = false; }}
             onWheel={(e) => { e.preventDefault(); setZoom((z) => clamp(z + (e.deltaY > 0 ? -0.08 : 0.08), 1, 3.5)); }}
           >
-            <canvas ref={canvasRef} className="absolute inset-0 size-full touch-none" />
-            <div className="pointer-events-none absolute inset-0 rounded-xl border border-white/85 shadow-[0_0_0_9999px_rgba(0,0,0,.42)]" style={{
-              backgroundImage: "linear-gradient(to right,transparent 33.33%,rgba(255,255,255,.35) 33.33%,rgba(255,255,255,.35) calc(33.33% + 1px),transparent calc(33.33% + 1px),transparent 66.66%,rgba(255,255,255,.35) 66.66%,rgba(255,255,255,.35) calc(66.66% + 1px),transparent calc(66.66% + 1px)),linear-gradient(to bottom,transparent 33.33%,rgba(255,255,255,.35) 33.33%,rgba(255,255,255,.35) calc(33.33% + 1px),transparent calc(33.33% + 1px),transparent 66.66%,rgba(255,255,255,.35) 66.66%,rgba(255,255,255,.35) calc(66.66% + 1px),transparent calc(66.66% + 1px))",
-              opacity: 0.45,
-            }} />
+            <canvas ref={canvasRef} />
+            <div className="vme-ring" />
           </div>
         </div>
 
-        <aside className="flex max-h-[42vh] shrink-0 flex-col border-t border-white/10 bg-[#12151c] lg:max-h-none lg:w-[340px] lg:border-t-0 lg:border-l">
-          <div className="flex gap-1 overflow-x-auto border-b border-white/10 p-2 sm:hidden">
+        <aside className="vme-side">
+          <div className="vme-tabs-m">
             {(["crop", "adjust", "effects"] as const).map((t) => (
-              <button key={t} type="button" onClick={() => setTab(t)} className={cn("shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold capitalize", tab === t ? "bg-white text-black" : "text-white/60")}>{t}</button>
+              <button key={t} type="button" onClick={() => setTab(t)} className={`vme-tab${tab === t ? " is-on" : ""}`}>{t}</button>
             ))}
           </div>
-          <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          <div className="vme-panel">
             {tab === "crop" && (
               <>
                 <div>
-                  <p className="mb-2 text-[10px] font-bold tracking-[0.16em] text-white/40 uppercase">Pixel ratio</p>
-                  <div className="flex flex-wrap gap-1.5">
+                  <p className="vme-sec-label">Pixel ratio</p>
+                  <div className="vme-chips">
                     {RATIOS.map((r) => (
                       <button key={r.id} type="button" onClick={() => { setRatio(r.id); setFrame(null); setOx(0); setOy(0); setZoom(1); }}
-                        className={cn("rounded-full px-2.5 py-1.5 text-[11px] font-bold", ratio === r.id ? "bg-white text-black" : "bg-white/8 text-white/75 hover:bg-white/15")}>{r.label}</button>
+                        className={`vme-chip${ratio === r.id ? " is-on" : ""}`}>{r.label}</button>
                     ))}
                   </div>
                 </div>
                 <div>
-                  <p className="mb-2 text-[10px] font-bold tracking-[0.16em] text-white/40 uppercase">Predefined frames</p>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <p className="vme-sec-label">Predefined frames</p>
+                  <div className="vme-frames">
                     {FRAMES.map((f) => (
                       <button key={f.id} type="button" onClick={() => { setFrame(f.id); setRatio(f.ratio); setExportSize(f.size); setOx(0); setOy(0); setZoom(1); }}
-                        className={cn("rounded-2xl border px-3 py-2.5 text-left", frame === f.id ? "border-white bg-white/10" : "border-white/10 bg-white/[.03] hover:border-white/25")}>
-                        <span className="block text-[12px] font-bold">{f.label}</span>
-                        <span className="mt-0.5 block text-[10px] text-white/45">{f.hint} · {f.ratio}</span>
+                        className={`vme-frame${frame === f.id ? " is-on" : ""}`}>
+                        <strong>{f.label}</strong>
+                        <span>{f.hint} · {f.ratio}</span>
                       </button>
                     ))}
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button type="button" onClick={() => setRot((r) => (r + 90) % 360)} className="inline-flex items-center gap-1 rounded-full bg-white/8 px-3 py-1.5 text-[11px] font-bold"><RotateCw className="size-3.5" /> Rotate</button>
-                  <button type="button" onClick={() => setFlipH((v) => v * -1)} className="inline-flex items-center gap-1 rounded-full bg-white/8 px-3 py-1.5 text-[11px] font-bold"><FlipHorizontal2 className="size-3.5" /> Flip H</button>
-                  <button type="button" onClick={() => setFlipV((v) => v * -1)} className="inline-flex items-center gap-1 rounded-full bg-white/8 px-3 py-1.5 text-[11px] font-bold"><FlipVertical2 className="size-3.5" /> Flip V</button>
-                  <button type="button" onClick={() => { setZoom(1); setOx(0); setOy(0); setRot(0); setFlipH(1); setFlipV(1); setRatio("free"); setFrame(null); setFx({ ...FX0 }); }} className="rounded-full bg-white/8 px-3 py-1.5 text-[11px] font-bold">Reset</button>
+                <div>
+                  <p className="vme-sec-label">Transform</p>
+                  <div className="vme-tools">
+                    <button type="button" onClick={() => setRot((r) => (r + 90) % 360)} className="vme-tool"><RotateCw className="size-3.5" /> Rotate 90°</button>
+                    <button type="button" onClick={() => setFlipH((v) => v * -1)} className="vme-tool"><FlipHorizontal2 className="size-3.5" /> Flip H</button>
+                    <button type="button" onClick={() => setFlipV((v) => v * -1)} className="vme-tool"><FlipVertical2 className="size-3.5" /> Flip V</button>
+                    <button type="button" onClick={() => { setZoom(1); setOx(0); setOy(0); setRot(0); setFlipH(1); setFlipV(1); setRatio("free"); setFrame(null); setFx({ ...FX0 }); }} className="vme-tool">Reset all</button>
+                  </div>
                 </div>
                 <Slider label="Zoom" value={Math.round(zoom * 100)} min={100} max={350} onChange={(n) => setZoom(n / 100)} />
-                <Slider label="Export long side (px)" value={exportSize} min={512} max={2400} onChange={setExportSize} />
+                <Slider label="Export long side" value={exportSize} min={512} max={2400} onChange={setExportSize} />
               </>
             )}
             {tab === "adjust" && (
@@ -372,7 +372,7 @@ export function MediaEditor({
                 <Slider label="Contrast" value={fx.contrast} min={50} max={150} onChange={(n) => setFx((f) => ({ ...f, contrast: n }))} />
                 <Slider label="Saturation" value={fx.saturate} min={0} max={200} onChange={(n) => setFx((f) => ({ ...f, saturate: n }))} />
                 <Slider label="Warmth" value={fx.warmth} min={-50} max={50} onChange={(n) => setFx((f) => ({ ...f, warmth: n }))} />
-                <button type="button" onClick={() => setFx({ ...FX0 })} className="rounded-full bg-white/8 px-3 py-1.5 text-[11px] font-bold">Reset adjust</button>
+                <button type="button" onClick={() => setFx({ ...FX0 })} className="vme-tool" style={{ width: "100%" }}>Reset adjust</button>
               </>
             )}
             {tab === "effects" && (
@@ -381,19 +381,24 @@ export function MediaEditor({
                 <Slider label="Soft blur" value={fx.blur} min={0} max={40} onChange={(n) => setFx((f) => ({ ...f, blur: n }))} />
                 <Slider label="B&W" value={fx.grayscale} min={0} max={100} onChange={(n) => setFx((f) => ({ ...f, grayscale: n }))} />
                 <Slider label="Clarity" value={fx.sharpen} min={0} max={100} onChange={(n) => setFx((f) => ({ ...f, sharpen: n }))} />
-                <div className="flex flex-wrap gap-1.5">
-                  {(["clean", "warm", "cool", "moody", "fade"] as const).map((p) => (
-                    <button key={p} type="button" onClick={() => applyPreset(p)} className="rounded-full bg-white/8 px-3 py-1.5 text-[11px] font-bold capitalize">{p}</button>
-                  ))}
+                <div>
+                  <p className="vme-sec-label">Looks</p>
+                  <div className="vme-chips">
+                    {(["clean", "warm", "cool", "moody", "fade"] as const).map((p) => (
+                      <button key={p} type="button" onClick={() => applyPreset(p)} className="vme-chip" style={{ textTransform: "capitalize" }}>{p}</button>
+                    ))}
+                  </div>
                 </div>
               </>
             )}
           </div>
-          <div className="space-y-2 border-t border-white/10 p-3">
-            <p className="px-1 text-[11px] text-white/45">{saving ? "Saving…" : err || "Drag to reposition · scroll to zoom"}</p>
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" disabled={saving} onClick={() => save("replace")} className="rounded-full border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-bold disabled:opacity-40">Save original</button>
-              <button type="button" disabled={saving} onClick={() => save("new")} className="inline-flex items-center justify-center gap-1 rounded-full bg-white px-3 py-2.5 text-xs font-bold text-black disabled:opacity-40"><Sparkles className="size-3.5" /> Save as new</button>
+          <div className="vme-foot">
+            <p className="vme-hint">{saving ? "Saving…" : err || "Drag to reposition · scroll to zoom"}</p>
+            <div className="vme-actions">
+              <button type="button" disabled={saving} onClick={() => save("replace")} className="vme-btn vme-btn-ghost">Save original</button>
+              <button type="button" disabled={saving} onClick={() => save("new")} className="vme-btn vme-btn-solid" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.35rem" }}>
+                <Sparkles className="size-3.5" /> Save as new
+              </button>
             </div>
           </div>
         </aside>
