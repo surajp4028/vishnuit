@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { requireAdminApi } from "@/lib/server/auth";
-import { createRelease, getDownloadConfig, listReleases, MAX_ZIP, releaseByVersion, SEMVER, setDownloadConfig } from "@/lib/server/ashwa-releases";
+import { createRelease, getDownloadConfig, listReleases, MAX_ZIP, releaseByVersion, SEMVER, setDownloadConfig, zipAshwaVersion } from "@/lib/server/ashwa-releases";
 
 export async function GET() {
   const a = await requireAdminApi();
@@ -24,6 +24,9 @@ export async function POST(req: Request) {
   if (file.size > MAX_ZIP) return Response.json({ error: "Zip is over 4 MB — leave uploads/ and backups out of the release" }, { status: 413 });
   const zip = Buffer.from(await file.arrayBuffer());
   if (zip.readUInt32LE(0) !== 0x04034b50) return Response.json({ error: "That file is not a .zip" }, { status: 422 });
+  const inZip = zipAshwaVersion(zip);
+  if (!inZip) return Response.json({ error: "Not an Ashwa release — includes/bootstrap.php with ASHWA_VERSION is missing. Build it with: php bin/build-release.php" }, { status: 422 });
+  if (inZip !== version) return Response.json({ error: `This zip is Ashwa ${inZip}, not ${version}. Set ASHWA_VERSION to '${version}' in includes/bootstrap.php and rebuild (php bin/build-release.php).` }, { status: 422 });
   if (await releaseByVersion(version)) return Response.json({ error: `Version ${version} already exists — bump the version` }, { status: 409 });
   const r = await createRelease({ version, changelog, minPhp, latest, zip });
   revalidatePath("/online-store");

@@ -1,4 +1,4 @@
-import { releaseByVersion, releaseFile, SEMVER } from "@/lib/server/ashwa-releases";
+import { DOWNLOAD_NAME, releaseByVersion, releaseFile, SEMVER } from "@/lib/server/ashwa-releases";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +12,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ version: strin
     headers: {
       "Content-Type": "application/zip",
       "Content-Length": String(f.body.length),
-      "Content-Disposition": `attachment; filename="ashwa-${r.version}.zip"`,
+      "Content-Disposition": `attachment; filename="${DOWNLOAD_NAME}"`,
       "Cache-Control": "no-store",
     },
   });

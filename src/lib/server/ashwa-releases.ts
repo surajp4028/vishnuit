@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { inflateRawSync } from "node:zlib";
 import { exec, query, queryOne } from "./db";
 import { deleteObject, putObject, s3Configured, signedUrl } from "./s3";
 
@@ -53,6 +54,31 @@ export async function publicRelease() {
   return { cfg, release };
 }
 
+/** Same name for every version so it unzips to a plain ashwa/ folder (e.g. localhost/ashwa). */
+export const DOWNLOAD_NAME = "ashwa.zip";
+
+/** ASHWA_VERSION declared in the zip's includes/bootstrap.php, or null if it can't be found. */
+export function zipAshwaVersion(zip: Buffer): string | null {
+  let eocd = -1;
+  for (let i = zip.length - 22; i >= Math.max(0, zip.length - 65557); i--) if (zip.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) return null;
+  let p = zip.readUInt32LE(eocd + 16);
+  for (let n = zip.readUInt16LE(eocd + 10); n > 0 && zip.readUInt32LE(p) === 0x02014b50; n--) {
+    const method = zip.readUInt16LE(p + 10), csize = zip.readUInt32LE(p + 20);
+    const nameLen = zip.readUInt16LE(p + 28), extra = zip.readUInt16LE(p + 30), comment = zip.readUInt16LE(p + 32);
+    const name = zip.toString("utf8", p + 46, p + 46 + nameLen);
+    if (/(^|\/)includes\/bootstrap\.php$/.test(name) && name.split("/").length <= 3) {
+      const local = zip.readUInt32LE(p + 42);
+      const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+      const raw = zip.subarray(start, start + csize);
+      const src = (method === 8 ? inflateRawSync(raw) : raw).toString("utf8");
+      return src.match(/define\(\s*'ASHWA_VERSION'\s*,\s*'([^']+)'/)?.[1] ?? null;
+    }
+    p += 46 + nameLen + extra + comment;
+  }
+  return null;
+}
+
 export async function createRelease(input: { version: string; changelog: string; minPhp: string; latest: boolean; zip: Buffer }) {
   const sha256 = createHash("sha256").update(input.zip).digest("hex");
   const name = `ashwa-${input.version}.zip`;
@@ -89,7 +115,7 @@ export async function deleteRelease(r: AshwaRelease): Promise<{ ok: boolean; err
 /** Where to send a downloader: a short-lived S3 link, or the bytes themselves for local files. */
 export async function releaseFile(r: AshwaRelease): Promise<{ redirect: string } | { body: Buffer }> {
   await exec("UPDATE ashwa_releases SET downloads=downloads+1 WHERE id=?", [r.id]).catch(() => {});
-  if (r.storage === "s3") return { redirect: await signedUrl(r.file_key, 600, `ashwa-${r.version}.zip`) };
+  if (r.storage === "s3") return { redirect: await signedUrl(r.file_key, 600, DOWNLOAD_NAME, "attachment") };
   return { body: await readFile(path.join(LOCAL_DIR, r.file_key)) };
 }
 

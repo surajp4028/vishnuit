@@ -50,13 +50,13 @@ export async function objectSize(key: string): Promise<number | null> {
 }
 
 /** Short-lived download link for a private object. */
-export function signedUrl(key: string, seconds = 300, downloadName?: string) {
+export function signedUrl(key: string, seconds = 300, downloadName?: string, disposition: "inline" | "attachment" = "inline") {
   return getSignedUrl(
     s3(),
     new GetObjectCommand({
       Bucket: bucket(),
       Key: key,
-      ...(downloadName ? { ResponseContentDisposition: `inline; filename="${downloadName.replace(/"/g, "")}"` } : {}),
+      ...(downloadName ? { ResponseContentDisposition: `${disposition}; filename="${downloadName.replace(/"/g, "")}"` } : {}),
     }),
     { expiresIn: seconds },
   );
