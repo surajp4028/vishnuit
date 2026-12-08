@@ -146,6 +146,33 @@ for (const sql of [
     UNIQUE KEY uniq_version (version),
     INDEX (is_latest)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  // Fleet auto-update flags on each published zip (schedule stored as UTC).
+  "ALTER TABLE ashwa_releases ADD COLUMN auto_update TINYINT(1) NOT NULL DEFAULT 0 AFTER is_latest",
+  "ALTER TABLE ashwa_releases ADD COLUMN scheduled_at DATETIME NULL AFTER auto_update",
+  // Registered self-hosted Ashwa installs (heartbeat + optional force-push endpoint).
+  `CREATE TABLE IF NOT EXISTS ashwa_installs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    site_uid VARCHAR(40) NOT NULL,
+    handle VARCHAR(80) NULL,
+    name VARCHAR(120) NULL,
+    base_url VARCHAR(500) NOT NULL,
+    endpoint_url VARCHAR(500) NOT NULL,
+    version VARCHAR(32) NOT NULL DEFAULT '0.0.0',
+    token VARCHAR(64) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'ok',
+    last_error TEXT NULL,
+    pending_version VARCHAR(32) NULL,
+    pending_force TINYINT(1) NOT NULL DEFAULT 0,
+    pending_after DATETIME NULL,
+    last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_update_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_site_uid (site_uid),
+    INDEX (status),
+    INDEX (pending_version),
+    INDEX (last_seen_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ]) {
   try { await conn.query(sql); console.log("✓ migrated:", sql.slice(0, 60)); }
   catch (e) { if (!["ER_DUP_FIELDNAME", "ER_DUP_KEYNAME"].includes((e as { code?: string }).code ?? "")) throw e; }

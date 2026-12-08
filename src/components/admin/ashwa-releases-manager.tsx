@@ -1,7 +1,9 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Cloud, Download, ExternalLink, HardDrive, Star, Trash2, UploadCloud } from "lucide-react";
+import {
+  CheckCircle2, Cloud, Download, ExternalLink, HardDrive, RefreshCw, Star, Trash2, UploadCloud, Zap,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { adminDate } from "@/components/admin/fmt";
 import type { AshwaDownloadConfig, AshwaRelease } from "@/lib/server/ashwa-releases";
@@ -9,11 +11,46 @@ import type { AshwaDownloadConfig, AshwaRelease } from "@/lib/server/ashwa-relea
 const inputCls = "w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-accent focus:ring-4 focus:ring-accent/15";
 const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(2)} MB` : `${Math.round(n / 1024)} KB`);
 
-export function AshwaReleasesManager({ rows, config, s3 }: { rows: AshwaRelease[]; config: AshwaDownloadConfig; s3: boolean }) {
+type FleetInstall = {
+  id: number;
+  site_uid: string;
+  handle: string | null;
+  name: string | null;
+  base_url: string;
+  version: string;
+  status: string;
+  last_error: string | null;
+  pending_version: string | null;
+  pending_force: number;
+  last_seen_at: string;
+};
+
+type FleetStats = {
+  total: number; latest: number; outdated: number; updating: number; fail: number; rows: FleetInstall[];
+};
+
+function statusTone(s: string) {
+  if (s === "ok") return "bg-emerald-500/10 text-emerald-700";
+  if (s === "updating") return "bg-sky-500/10 text-sky-700";
+  if (s === "outdated") return "bg-amber-500/10 text-amber-800";
+  if (s === "fail") return "bg-red-500/10 text-red-600";
+  return "bg-foreground/5 text-muted";
+}
+
+export function AshwaReleasesManager({
+  rows, config, s3, fleet, latestVersion,
+}: {
+  rows: AshwaRelease[];
+  config: AshwaDownloadConfig;
+  s3: boolean;
+  fleet: FleetStats;
+  latestVersion: string | null;
+}) {
   const router = useRouter();
-  const [f, setF] = useState({ version: "", changelog: "", min_php: "8.1", latest: true });
+  const [f, setF] = useState({ version: "", changelog: "", min_php: "8.1", latest: true, auto_update: false, schedule_ist: "" });
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [forceBusy, setForceBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [cfg, setCfg] = useState(config);
   const [cfgMsg, setCfgMsg] = useState<{ ok: boolean; t: string } | null>(null);
@@ -24,16 +61,22 @@ export function AshwaReleasesManager({ rows, config, s3 }: { rows: AshwaRelease[
     setBusy(true); setMsg(null);
     const fd = new FormData();
     fd.set("file", file); fd.set("version", f.version); fd.set("changelog", f.changelog); fd.set("min_php", f.min_php); fd.set("latest", f.latest ? "1" : "0");
+    fd.set("auto_update", f.auto_update ? "1" : "0");
+    if (f.auto_update && f.schedule_ist) fd.set("schedule_ist", f.schedule_ist);
     const r = await fetch("/api/admin/ashwa-releases", { method: "POST", body: fd });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
     if (r.ok) {
-      setMsg({ ok: true, t: `Ashwa ${f.version} published${f.latest ? " as latest" : ""} · sha256 ${String(j.sha256).slice(0, 12)}…` });
-      setF({ version: "", changelog: "", min_php: f.min_php, latest: true }); setFile(null);
+      const fleetNote = f.auto_update
+        ? (f.schedule_ist ? ` · auto-update scheduled ${f.schedule_ist} IST` : " · auto-update queued now")
+        : "";
+      setMsg({ ok: true, t: `Ashwa ${f.version} published${f.latest ? " as latest" : ""}${fleetNote} · sha256 ${String(j.sha256).slice(0, 12)}…` });
+      setF({ version: "", changelog: "", min_php: f.min_php, latest: true, auto_update: false, schedule_ist: "" }); setFile(null);
       (e.target as HTMLFormElement).reset();
       router.refresh();
     } else setMsg({ ok: false, t: j.error || "Upload failed" });
   }
+
   async function makeLatest(r: AshwaRelease) {
     await fetch(`/api/admin/ashwa-releases/${r.id}`, { method: "PATCH" });
     router.refresh();
@@ -53,17 +96,119 @@ export function AshwaReleasesManager({ rows, config, s3 }: { rows: AshwaRelease[
     if (r.ok) router.refresh();
   }
 
+  async function forceUpdate(siteUid?: string) {
+    const label = siteUid || "__all__";
+    if (!confirm(siteUid
+      ? `Force update ${siteUid} to ${latestVersion || "latest"} now?`
+      : `Force update ALL ${fleet.total} installs to ${latestVersion || "latest"} now?`)) return;
+    setForceBusy(label); setMsg(null);
+    const r = await fetch("/api/admin/ashwa-fleet", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(siteUid ? { site_uid: siteUid } : {}),
+    });
+    const j = await r.json().catch(() => ({}));
+    setForceBusy(null);
+    if (r.ok) {
+      const okN = Array.isArray(j.results) ? j.results.filter((x: { ok: boolean }) => x.ok).length : 0;
+      const n = Array.isArray(j.results) ? j.results.length : 0;
+      setMsg({ ok: true, t: `Force update → ${j.version}: ${okN}/${n} push accepted (unreachable hosts still pull on heartbeat).` });
+      router.refresh();
+    } else setMsg({ ok: false, t: j.error || "Force update failed" });
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold">Ashwa Releases</h1>
-          <p className="mt-1 text-sm text-muted">Publish self-hosted Ashwa versions. Installs see the latest one in Seller → Tools and update in one click.</p>
+          <p className="mt-1 text-sm text-muted">Publish self-hosted Ashwa versions and auto-update the registered fleet.</p>
         </div>
         <span className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold", s3 ? "bg-emerald-500/10 text-emerald-600" : "bg-amber-500/10 text-amber-700")}>
           {s3 ? <Cloud className="size-3.5" /> : <HardDrive className="size-3.5" />}{s3 ? "Storing on S3 · ashwa/<version>/" : "S3 not configured — saving zips locally"}
         </span>
       </div>
+
+      {/* Fleet dashboard */}
+      <section className="rounded-2xl border border-border bg-card p-5" data-fleet-dashboard>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="font-semibold">Install fleet</p>
+            <p className="mt-0.5 text-sm text-muted">Heartbeats from Ashwa keep this live. Force push when the host is reachable; otherwise installs pull on schedule.</p>
+          </div>
+          <button
+            type="button"
+            disabled={!!forceBusy || !fleet.total || !latestVersion}
+            onClick={() => forceUpdate()}
+            className="inline-flex items-center gap-2 rounded-full bg-foreground px-4 py-2.5 text-sm font-semibold text-background disabled:opacity-50"
+            data-force-all
+          >
+            <Zap className="size-4" />{forceBusy === "__all__" ? "Forcing…" : "Force update all"}
+          </button>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-fleet-stats>
+          {[
+            ["Registered", fleet.total, "text-foreground"],
+            ["On latest", fleet.latest, "text-emerald-600"],
+            ["Outdated", fleet.outdated, "text-amber-700"],
+            ["Updating / fail", `${fleet.updating} / ${fleet.fail}`, "text-sky-700"],
+          ].map(([label, value, tone]) => (
+            <div key={String(label)} className="rounded-xl border border-border/80 bg-background/60 px-4 py-3">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-muted">{label}</p>
+              <p className={cn("mt-1 font-display text-2xl font-bold tabular-nums", tone)}>{value}</p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 overflow-x-auto rounded-xl border border-border">
+          <table className="w-full min-w-[780px] text-sm" data-fleet-table>
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-muted">
+                {["Install", "Version", "Last seen", "Status", ""].map((h) => (
+                  <th key={h} className="px-4 py-2.5 font-medium">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {fleet.rows.map((inst) => (
+                <tr key={inst.id} className="border-b border-border last:border-0" data-fleet-row={inst.site_uid}>
+                  <td className="px-4 py-3">
+                    <p className="font-semibold">{inst.name || inst.handle || inst.site_uid}</p>
+                    <p className="font-mono text-[11px] text-muted">{inst.site_uid}</p>
+                    <a href={inst.base_url} target="_blank" rel="noreferrer" className="mt-0.5 block truncate text-[11px] text-muted hover:text-foreground">{inst.base_url}</a>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="font-mono font-semibold">{inst.version}</span>
+                    {inst.pending_version ? (
+                      <p className="mt-1 text-[11px] text-amber-700">→ {inst.pending_version}{Number(inst.pending_force) ? " (force)" : ""}</p>
+                    ) : null}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-muted">{adminDate(inst.last_seen_at)}</td>
+                  <td className="px-4 py-3">
+                    <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide", statusTone(inst.status))}>{inst.status}</span>
+                    {inst.last_error ? <p className="mt-1 max-w-[220px] truncate text-[11px] text-red-500" title={inst.last_error}>{inst.last_error}</p> : null}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      disabled={!!forceBusy}
+                      onClick={() => forceUpdate(inst.site_uid)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-muted hover:text-foreground disabled:opacity-50"
+                      data-force-one={inst.site_uid}
+                    >
+                      <RefreshCw className={cn("size-3.5", forceBusy === inst.site_uid && "animate-spin")} />
+                      Force
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {!fleet.rows.length && (
+                <tr><td colSpan={5} className="px-4 py-8 text-center text-muted">No installs registered yet. An Ashwa site heartbeats here after Tools / seller load.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {latestVersion ? <p className="mt-3 text-xs text-muted">Latest published: <span className="font-mono font-semibold text-foreground">{latestVersion}</span></p> : null}
+      </section>
 
       <form onSubmit={upload} className="grid gap-3 rounded-2xl border border-border bg-card p-5 md:grid-cols-4" data-release-form>
         <label className="block"><span className="mb-1 block text-xs text-muted">Version</span><input name="version" value={f.version} onChange={(e) => setF({ ...f, version: e.target.value.trim() })} required placeholder="1.4.0" className={cn(inputCls, "font-mono")} /></label>
@@ -71,8 +216,18 @@ export function AshwaReleasesManager({ rows, config, s3 }: { rows: AshwaRelease[
         <label className="block md:col-span-2"><span className="mb-1 block text-xs text-muted">Release zip (max 4 MB)</span>
           <input name="file" type="file" accept=".zip,application/zip" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={cn(inputCls, "file:mr-3 file:rounded-full file:border-0 file:bg-foreground/5 file:px-3 file:py-1 file:text-xs file:font-semibold")} /></label>
         <label className="block md:col-span-4"><span className="mb-1 block text-xs text-muted">Changelog / release notes</span><textarea name="changelog" value={f.changelog} onChange={(e) => setF({ ...f, changelog: e.target.value })} rows={4} placeholder={"- New: …\n- Fixed: …"} className={inputCls} /></label>
-        <label className="flex items-center gap-2 text-sm md:col-span-3"><input type="checkbox" name="latest" checked={f.latest} onChange={(e) => setF({ ...f, latest: e.target.checked })} className="size-4 accent-[var(--accent)]" /> Mark as latest — installs will be offered this update</label>
-        <div className="flex items-end"><button disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"><UploadCloud className="size-4" />{busy ? "Uploading…" : "Publish release"}</button></div>
+        <label className="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" name="latest" checked={f.latest} onChange={(e) => setF({ ...f, latest: e.target.checked })} className="size-4 accent-[var(--accent)]" /> Mark as latest — installs will be offered this update</label>
+        <label className="flex items-center gap-2 text-sm md:col-span-2" data-auto-update>
+          <input type="checkbox" name="auto_update" checked={f.auto_update} onChange={(e) => setF({ ...f, auto_update: e.target.checked })} className="size-4 accent-[var(--accent)]" />
+          Auto update all installs
+        </label>
+        {f.auto_update && (
+          <label className="block md:col-span-2" data-schedule-ist>
+            <span className="mb-1 block text-xs text-muted">Schedule (IST) — leave empty for instant</span>
+            <input type="datetime-local" name="schedule_ist" value={f.schedule_ist} onChange={(e) => setF({ ...f, schedule_ist: e.target.value })} className={inputCls} />
+          </label>
+        )}
+        <div className="flex items-end md:col-span-2"><button disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"><UploadCloud className="size-4" />{busy ? "Uploading…" : "Publish release"}</button></div>
         {msg && <p className={cn("text-sm font-medium md:col-span-4", msg.ok ? "text-emerald-600" : "text-red-500")} data-release-msg>{msg.t}</p>}
       </form>
 
@@ -110,6 +265,11 @@ export function AshwaReleasesManager({ rows, config, s3 }: { rows: AshwaRelease[
                 <td className="px-4 py-3">
                   <p className="font-mono font-semibold">{r.version}</p>
                   {Number(r.is_latest) ? <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-bold text-emerald-600"><CheckCircle2 className="size-3" /> Latest</span> : null}
+                  {Number(r.auto_update) ? (
+                    <span className="mt-1 ml-1 inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-bold text-sky-700">
+                      Auto{r.scheduled_at ? " · scheduled" : " · instant"}
+                    </span>
+                  ) : null}
                   <p className="mt-1 font-mono text-[10px] text-muted" title={r.sha256}>{r.sha256.slice(0, 16)}…</p>
                 </td>
                 <td className="max-w-[320px] px-4 py-3 text-xs whitespace-pre-line text-muted">{r.changelog || "—"}</td>
@@ -130,7 +290,7 @@ export function AshwaReleasesManager({ rows, config, s3 }: { rows: AshwaRelease[
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-muted">Public API: <code className="font-mono">/api/ashwa/releases/latest</code> · history <code className="font-mono">/api/ashwa/releases</code></p>
+      <p className="text-xs text-muted">Public API: <code className="font-mono">/api/ashwa/releases/latest</code> · fleet heartbeat <code className="font-mono">/api/ashwa/fleet/heartbeat</code></p>
     </div>
   );
 }

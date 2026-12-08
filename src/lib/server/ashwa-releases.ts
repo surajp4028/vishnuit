@@ -15,7 +15,9 @@ import { deleteObject, putObject, s3Configured, signedUrl } from "./s3";
 
 export type AshwaRelease = {
   id: number; version: string; changelog: string | null; min_php: string; sha256: string; size: number;
-  storage: "s3" | "local"; file_key: string; is_latest: number; downloads: number; created_at: string;
+  storage: "s3" | "local"; file_key: string; is_latest: number;
+  auto_update?: number; scheduled_at?: string | null;
+  downloads: number; created_at: string;
 };
 
 export type AshwaDownloadConfig = { enabled: boolean; mode: "latest" | "pinned"; version: string };
@@ -80,7 +82,10 @@ export function zipAshwaVersion(zip: Buffer): string | null {
   return null;
 }
 
-export async function createRelease(input: { version: string; changelog: string; minPhp: string; latest: boolean; zip: Buffer }) {
+export async function createRelease(input: {
+  version: string; changelog: string; minPhp: string; latest: boolean; zip: Buffer;
+  autoUpdate?: boolean; scheduledAtUtc?: Date | null;
+}) {
   const sha256 = createHash("sha256").update(input.zip).digest("hex");
   const name = `ashwa-${input.version}.zip`;
   let storage: AshwaRelease["storage"], key: string;
@@ -94,11 +99,16 @@ export async function createRelease(input: { version: string; changelog: string;
     await writeFile(path.join(LOCAL_DIR, key), input.zip);
   }
   if (input.latest) await exec("UPDATE ashwa_releases SET is_latest=0");
+  const auto = input.autoUpdate ? 1 : 0;
+  const sched = input.scheduledAtUtc
+    ? input.scheduledAtUtc.toISOString().slice(0, 19).replace("T", " ")
+    : null;
   await exec(
-    "INSERT INTO ashwa_releases (version, changelog, min_php, sha256, size, storage, file_key, is_latest) VALUES (?,?,?,?,?,?,?,?)",
-    [input.version, input.changelog || null, input.minPhp, sha256, input.zip.length, storage, key, input.latest ? 1 : 0],
+    "INSERT INTO ashwa_releases (version, changelog, min_php, sha256, size, storage, file_key, is_latest, auto_update, scheduled_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    [input.version, input.changelog || null, input.minPhp, sha256, input.zip.length, storage, key, input.latest ? 1 : 0, auto, sched],
   );
-  return { sha256, storage };
+  const row = await releaseByVersion(input.version);
+  return { sha256, storage, id: row?.id ?? 0, release: row };
 }
 
 export async function markLatest(id: number) {
@@ -122,9 +132,16 @@ export async function releaseFile(r: AshwaRelease): Promise<{ redirect: string }
 
 export function publicJson(r: AshwaRelease, origin: string) {
   const download = `${origin}/api/ashwa/releases/${r.version}/download`;
+  const scheduled = r.scheduled_at
+    ? (String(r.scheduled_at).includes("T")
+        ? new Date(String(r.scheduled_at)).toISOString()
+        : new Date(String(r.scheduled_at).replace(" ", "T") + "Z").toISOString())
+    : null;
   return {
     version: r.version, changelog: r.changelog ?? "", min_php: r.min_php, sha256: r.sha256, size: Number(r.size),
     released_at: r.created_at, latest: Boolean(Number(r.is_latest)), download_url: download, zip_url: download,
+    auto_update: Boolean(Number(r.auto_update ?? 0)),
+    scheduled_at: scheduled,
   };
 }
 
