@@ -71,8 +71,51 @@ export function mysqlUtcToIso(v: string | Date | null | undefined): string | nul
 export const listInstalls = () =>
   query<AshwaInstall>("SELECT * FROM ashwa_installs ORDER BY last_seen_at DESC, id DESC LIMIT 500");
 
-export async function fleetStats(latestVersion: string | null) {
+/** Version wins over stale status/pending flags. */
+export function effectiveInstallStatus(r: AshwaInstall, latestVersion: string | null): string {
+  if (r.status === "fail") return "fail";
+  if (r.status === "updating" && r.pending_version && compareSemver(r.version, r.pending_version) < 0) return "updating";
+  if (latestVersion && compareSemver(r.version, latestVersion) >= 0) return "ok";
+  if (r.pending_version && compareSemver(r.version, r.pending_version) < 0) return r.status === "updating" ? "updating" : "outdated";
+  if (latestVersion && compareSemver(r.version, latestVersion) < 0) return "outdated";
+  return r.status === "ok" ? "ok" : "outdated";
+}
+
+export function normalizeInstallRow(r: AshwaInstall, latestVersion: string | null): AshwaInstall {
+  const onLatest = !!(latestVersion && compareSemver(r.version, latestVersion) >= 0);
+  const pendingUseful = !!(r.pending_version && compareSemver(r.version, r.pending_version) < 0);
+  return {
+    ...r,
+    pending_version: pendingUseful ? r.pending_version : null,
+    pending_force: pendingUseful ? r.pending_force : 0,
+    pending_after: pendingUseful ? r.pending_after : null,
+    status: effectiveInstallStatus(r, latestVersion),
+    last_error: onLatest && r.status !== "fail" ? null : r.last_error,
+  };
+}
+
+/** Clear DB rows that are already on/above latest but still marked outdated/pending. */
+export async function healInstallStatuses(latestVersion: string | null) {
+  if (!latestVersion) return;
   const rows = await listInstalls();
+  for (const r of rows) {
+    if (compareSemver(r.version, latestVersion) < 0) continue;
+    // Still mid-update toward a newer pending than current version — leave alone
+    if (r.status === "updating" && r.pending_version && compareSemver(r.version, r.pending_version) < 0) continue;
+    const stalePending = !r.pending_version || compareSemver(r.version, r.pending_version) >= 0;
+    if (r.status === "ok" && stalePending && !r.pending_version) continue;
+    await exec(
+      `UPDATE ashwa_installs SET pending_version=NULL, pending_force=0, pending_after=NULL,
+       status='ok', last_error=NULL WHERE site_uid=?`,
+      [r.site_uid],
+    );
+  }
+}
+
+export async function fleetStats(latestVersion: string | null) {
+  await healInstallStatuses(latestVersion);
+  const raw = await listInstalls();
+  const rows = raw.map((r) => normalizeInstallRow(r, latestVersion));
   const total = rows.length;
   let onLatest = 0;
   let outdated = 0;
@@ -80,11 +123,9 @@ export async function fleetStats(latestVersion: string | null) {
   let fail = 0;
   for (const r of rows) {
     if (r.status === "updating") updating++;
-    if (r.status === "fail") fail++;
-    const behindLatest = !!(latestVersion && compareSemver(r.version, latestVersion) < 0);
-    const hasPending = !!(r.pending_version && compareSemver(r.version, r.pending_version) < 0);
-    if (behindLatest || hasPending || r.status === "outdated") outdated++;
-    else if (latestVersion && compareSemver(r.version, latestVersion) >= 0) onLatest++;
+    else if (r.status === "fail") fail++;
+    if (latestVersion && compareSemver(r.version, latestVersion) >= 0 && r.status !== "fail") onLatest++;
+    else if (r.status === "outdated" || (latestVersion && compareSemver(r.version, latestVersion) < 0)) outdated++;
   }
   return { total, latest: onLatest, outdated, updating, fail, rows };
 }
@@ -175,7 +216,7 @@ export function pendingForInstall(install: AshwaInstall): FleetPending | null {
   };
 }
 
-/** Mark every install (or one) to update to targetVersion after `after` (UTC). */
+/** Mark installs behind targetVersion for update (never marks already-latest as outdated). */
 export async function queueFleetUpdate(opts: {
   targetVersion: string;
   afterUtc?: Date | null;
@@ -184,17 +225,33 @@ export async function queueFleetUpdate(opts: {
 }) {
   const after = toMysqlUtc(opts.afterUtc ?? new Date());
   const force = opts.force ? 1 : 0;
+  const target = opts.targetVersion;
   if (opts.siteUid) {
     await exec(
       `UPDATE ashwa_installs SET pending_version=?, pending_force=?, pending_after=?,
-       status=IF(status='fail','fail','outdated') WHERE site_uid=?`,
-      [opts.targetVersion, force, after, opts.siteUid],
+       status=IF(status='fail','fail','outdated')
+       WHERE site_uid=? AND version <> ?`,
+      [target, force, after, opts.siteUid, target],
+    );
+    // If already on target, clear stale flags
+    await exec(
+      `UPDATE ashwa_installs SET pending_version=NULL, pending_force=0, pending_after=NULL,
+       status=IF(status='fail','fail','ok'), last_error=IF(status='fail', last_error, NULL)
+       WHERE site_uid=? AND version = ?`,
+      [opts.siteUid, target],
     );
   } else {
     await exec(
       `UPDATE ashwa_installs SET pending_version=?, pending_force=?, pending_after=?,
-       status=IF(status='fail','fail','outdated')`,
-      [opts.targetVersion, force, after],
+       status=IF(status='fail','fail','outdated')
+       WHERE version <> ?`,
+      [target, force, after, target],
+    );
+    await exec(
+      `UPDATE ashwa_installs SET pending_version=NULL, pending_force=0, pending_after=NULL,
+       status=IF(status='fail','fail','ok'), last_error=IF(status='fail', last_error, NULL)
+       WHERE version = ?`,
+      [target],
     );
   }
 }

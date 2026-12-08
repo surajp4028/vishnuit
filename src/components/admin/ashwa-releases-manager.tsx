@@ -76,17 +76,36 @@ function semverCmp(a: string, b: string) {
   return 0;
 }
 
-function recomputeStats(rows: FleetInstall[], latestVersion: string | null): FleetStats {
-  let onLatest = 0, outdated = 0, updating = 0, fail = 0;
-  for (const r of rows) {
-    if (r.status === "updating") updating++;
-    if (r.status === "fail") fail++;
-    const behindLatest = !!(latestVersion && semverCmp(r.version, latestVersion) < 0);
-    const hasPending = !!(r.pending_version && semverCmp(r.version, r.pending_version) < 0);
-    if (behindLatest || hasPending || r.status === "outdated") outdated++;
-    else if (latestVersion && semverCmp(r.version, latestVersion) >= 0) onLatest++;
+function normalizeRow(r: FleetInstall, latestVersion: string | null): FleetInstall {
+  const pendingUseful = !!(r.pending_version && semverCmp(r.version, r.pending_version) < 0);
+  const onLatest = !!(latestVersion && semverCmp(r.version, latestVersion) >= 0);
+  let status = r.status;
+  if (status === "fail") {
+    // keep fail
+  } else if (onLatest) {
+    status = "ok";
+  } else if (pendingUseful || (latestVersion && semverCmp(r.version, latestVersion) < 0)) {
+    status = status === "updating" ? "updating" : "outdated";
   }
-  return { total: rows.length, latest: onLatest, outdated, updating, fail, rows };
+  return {
+    ...r,
+    pending_version: pendingUseful ? r.pending_version : null,
+    pending_force: pendingUseful ? r.pending_force : 0,
+    status,
+    last_error: onLatest && status !== "fail" ? null : r.last_error,
+  };
+}
+
+function recomputeStats(rows: FleetInstall[], latestVersion: string | null): FleetStats {
+  const normalized = rows.map((r) => normalizeRow(r, latestVersion));
+  let onLatest = 0, outdated = 0, updating = 0, fail = 0;
+  for (const r of normalized) {
+    if (r.status === "updating") updating++;
+    else if (r.status === "fail") fail++;
+    if (latestVersion && semverCmp(r.version, latestVersion) >= 0 && r.status !== "fail") onLatest++;
+    else if (r.status === "outdated" || (latestVersion && semverCmp(r.version, latestVersion) < 0)) outdated++;
+  }
+  return { total: normalized.length, latest: onLatest, outdated, updating, fail, rows: normalized };
 }
 
 export function AshwaReleasesManager({
@@ -105,13 +124,13 @@ export function AshwaReleasesManager({
   const [forceBusy, setForceBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [forceReport, setForceReport] = useState<ForceReport | null>(null);
-  const [liveFleet, setLiveFleet] = useState(fleet);
+  const [liveFleet, setLiveFleet] = useState(() => recomputeStats(fleet.rows, latestVersion));
   const [cfg, setCfg] = useState(config);
 
-  useEffect(() => { setLiveFleet(fleet); }, [fleet]);
+  useEffect(() => { setLiveFleet(recomputeStats(fleet.rows, latestVersion)); }, [fleet, latestVersion]);
   useEffect(() => { setCfg(config); }, [config]);
 
-  const stats = useMemo(() => liveFleet, [liveFleet]);
+  const stats = useMemo(() => recomputeStats(liveFleet.rows, latestVersion), [liveFleet, latestVersion]);
   const [cfgMsg, setCfgMsg] = useState<{ ok: boolean; t: string } | null>(null);
 
   async function upload(e: React.FormEvent) {
@@ -170,9 +189,11 @@ export function AshwaReleasesManager({
     const j = await r.json().catch(() => ({})) as {
       error?: string;
       version?: string;
+      latestVersion?: string;
       results?: ForceResultRow[];
       summary?: ForceSummary;
       installs?: FleetInstall[];
+      fleet?: FleetStats;
     };
     setForceBusy(null);
     if (!r.ok) {
@@ -193,22 +214,39 @@ export function AshwaReleasesManager({
       failed: results.filter((x) => x.kind === "failed").length,
       total: results.length,
     };
+    const lv = j.latestVersion || j.version || latestVersion;
     setForceReport({
-      version: String(j.version || latestVersion || "?"),
+      version: String(j.version || lv || "?"),
       scope: siteUid ? "one" : "all",
       summary,
       results,
       at: Date.now(),
     });
-    // Instantly refresh row status/version from API payload, then revalidate server props
-    if (Array.isArray(j.installs) && j.installs.length) {
-      const byUid = new Map(j.installs.map((i) => [i.site_uid, i]));
-      const nextRows = liveFleet.rows.map((row) => byUid.get(row.site_uid) ?? row);
-      // include any new rows
-      for (const inst of j.installs) {
-        if (!nextRows.some((r) => r.site_uid === inst.site_uid)) nextRows.push(inst);
-      }
-      setLiveFleet(recomputeStats(nextRows, latestVersion));
+    // Instantly refresh cards + rows from healed API payload
+    if (j.fleet?.rows?.length) {
+      setLiveFleet(recomputeStats(j.fleet.rows, lv ?? null));
+    } else if (Array.isArray(j.installs) && j.installs.length) {
+      setLiveFleet(recomputeStats(j.installs, lv ?? null));
+    } else {
+      // Patch from result kinds even if installs missing
+      const patched = liveFleet.rows.map((row) => {
+        const hit = results.find((x) => x.site_uid === row.site_uid);
+        if (!hit) return row;
+        if (hit.kind === "already_latest") {
+          return { ...row, status: "ok", pending_version: null, pending_force: 0, last_error: null };
+        }
+        if (hit.kind === "accepted") {
+          return { ...row, status: "updating", pending_version: String(j.version || lv), pending_force: 1 };
+        }
+        if (hit.kind === "skipped") {
+          return { ...row, status: "outdated", pending_version: String(j.version || lv), pending_force: 1 };
+        }
+        if (hit.kind === "failed") {
+          return { ...row, status: "fail", pending_version: String(j.version || lv), pending_force: 1, last_error: hit.detail };
+        }
+        return row;
+      });
+      setLiveFleet(recomputeStats(patched, lv ?? null));
     }
     router.refresh();
   }

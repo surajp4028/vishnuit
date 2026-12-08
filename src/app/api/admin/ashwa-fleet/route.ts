@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { requireAdminApi } from "@/lib/server/auth";
-import { forceUpdateAll, fleetStats, listInstalls } from "@/lib/server/ashwa-fleet";
+import { forceUpdateAll, fleetStats } from "@/lib/server/ashwa-fleet";
 import { latestRelease } from "@/lib/server/ashwa-releases";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +22,15 @@ export async function POST(req: Request) {
   try {
     const r = await forceUpdateAll(siteUid || null);
     revalidatePath("/admin/ashwa-releases");
-    return Response.json({ ok: true, ...r, installs: await listInstalls() });
+    const latest = await latestRelease();
+    const stats = await fleetStats(latest?.version ?? null);
+    return Response.json({
+      ok: true,
+      ...r,
+      latestVersion: latest?.version ?? null,
+      installs: stats.rows,
+      fleet: stats,
+    });
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : "Force update failed" }, { status: 422 });
   }
