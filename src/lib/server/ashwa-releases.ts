@@ -67,7 +67,8 @@ export function zipAshwaVersion(zip: Buffer): string | null {
     const method = zip.readUInt16LE(p + 10), csize = zip.readUInt32LE(p + 20);
     const nameLen = zip.readUInt16LE(p + 28), extra = zip.readUInt16LE(p + 30), comment = zip.readUInt16LE(p + 32);
     const name = zip.toString("utf8", p + 46, p + 46 + nameLen);
-    if (/(^|\/)includes\/bootstrap\.php$/.test(name) && name.split("/").length <= 3) {
+    // Only the build script's layout counts: it unzips to a plain ashwa/ folder (not "ashwa 2", no __MACOSX).
+    if (name === "ashwa/includes/bootstrap.php") {
       const local = zip.readUInt32LE(p + 42);
       const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
       const raw = zip.subarray(start, start + csize);

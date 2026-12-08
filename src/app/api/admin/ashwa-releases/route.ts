@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   const zip = Buffer.from(await file.arrayBuffer());
   if (zip.readUInt32LE(0) !== 0x04034b50) return Response.json({ error: "That file is not a .zip" }, { status: 422 });
   const inZip = zipAshwaVersion(zip);
-  if (!inZip) return Response.json({ error: "Not an Ashwa release — includes/bootstrap.php with ASHWA_VERSION is missing. Build it with: php bin/build-release.php" }, { status: 422 });
+  if (!inZip) return Response.json({ error: "Not an Ashwa release zip — it must contain an ashwa/ folder with includes/bootstrap.php. Build it with: php bin/build-release.php (not Finder → Compress)" }, { status: 422 });
   if (inZip !== version) return Response.json({ error: `This zip is Ashwa ${inZip}, not ${version}. Set ASHWA_VERSION to '${version}' in includes/bootstrap.php and rebuild (php bin/build-release.php).` }, { status: 422 });
   if (await releaseByVersion(version)) return Response.json({ error: `Version ${version} already exists — bump the version` }, { status: 409 });
   const r = await createRelease({ version, changelog, minPhp, latest, zip });
