@@ -245,23 +245,59 @@ export async function pushInstallUpdate(install: AshwaInstall, pending: FleetPen
   }
 }
 
+export type ForceResult = {
+  site_uid: string;
+  name: string | null;
+  ok: boolean;
+  /** accepted | already_latest | skipped | failed */
+  kind: "accepted" | "already_latest" | "skipped" | "failed";
+  detail: string;
+};
+
 export async function forceUpdateAll(siteUid?: string | null) {
   const latest = await latestRelease();
   if (!latest) throw new Error("No latest release published");
-  await queueFleetUpdate({ targetVersion: latest.version, afterUtc: new Date(), force: true, siteUid });
   const rows = siteUid
     ? await query<AshwaInstall>("SELECT * FROM ashwa_installs WHERE site_uid=?", [siteUid])
     : await listInstalls();
-  const results: { site_uid: string; ok: boolean; detail: string }[] = [];
+  const results: ForceResult[] = [];
+  const after = new Date();
   for (const row of rows) {
-    const pending = pendingForInstall({ ...row, pending_version: latest.version, pending_force: 1, pending_after: toMysqlUtc(new Date()) });
-    if (!pending) {
-      results.push({ site_uid: row.site_uid, ok: true, detail: "already latest" });
+    const label = row.name || row.handle || row.site_uid;
+    // Already on/above target — clear any stale pending so the dashboard doesn't look stuck
+    if (compareSemver(row.version, latest.version) >= 0) {
+      await exec(
+        `UPDATE ashwa_installs SET pending_version=NULL, pending_force=0, pending_after=NULL,
+         status='ok', last_error=NULL WHERE site_uid=?`,
+        [row.site_uid],
+      );
+      results.push({ site_uid: row.site_uid, name: label, ok: true, kind: "already_latest", detail: "Already on latest — nothing to push" });
       continue;
     }
-    results.push({ site_uid: row.site_uid, ...(await pushInstallUpdate(row, pending)) });
+    await queueFleetUpdate({ targetVersion: latest.version, afterUtc: after, force: true, siteUid: row.site_uid });
+    const pending: FleetPending = { version: latest.version, force: true, after: mysqlUtcToIso(toMysqlUtc(after)) };
+    const push = await pushInstallUpdate(row, pending);
+    const skipped = !push.ok && push.detail.startsWith("skip:");
+    results.push({
+      site_uid: row.site_uid,
+      name: label,
+      ok: push.ok,
+      kind: push.ok ? "accepted" : skipped ? "skipped" : "failed",
+      detail: push.ok
+        ? "Push accepted — install is updating"
+        : skipped
+          ? `Unreachable (${push.detail.replace(/^skip:\s*/i, "")}) — queued for heartbeat pull`
+          : push.detail,
+    });
   }
-  return { version: latest.version, results };
+  const summary = {
+    accepted: results.filter((r) => r.kind === "accepted").length,
+    already_latest: results.filter((r) => r.kind === "already_latest").length,
+    skipped: results.filter((r) => r.kind === "skipped").length,
+    failed: results.filter((r) => r.kind === "failed").length,
+    total: results.length,
+  };
+  return { version: latest.version, results, summary };
 }
 
 export async function markReleaseAutoUpdate(releaseId: number, autoUpdate: boolean, scheduledAtUtc: Date | null) {

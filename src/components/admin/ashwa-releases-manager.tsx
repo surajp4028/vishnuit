@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  CheckCircle2, Cloud, Download, ExternalLink, HardDrive, RefreshCw, Star, Trash2, UploadCloud, Zap,
+  CheckCircle2, Cloud, Download, ExternalLink, HardDrive, RefreshCw, Star, Trash2, UploadCloud, X, Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { adminDate } from "@/components/admin/fmt";
@@ -29,12 +29,64 @@ type FleetStats = {
   total: number; latest: number; outdated: number; updating: number; fail: number; rows: FleetInstall[];
 };
 
+type ForceResultRow = {
+  site_uid: string;
+  name: string | null;
+  ok: boolean;
+  kind: "accepted" | "already_latest" | "skipped" | "failed";
+  detail: string;
+};
+
+type ForceSummary = {
+  accepted: number; already_latest: number; skipped: number; failed: number; total: number;
+};
+
+type ForceReport = {
+  version: string;
+  scope: "all" | "one";
+  summary: ForceSummary;
+  results: ForceResultRow[];
+  at: number;
+};
+
 function statusTone(s: string) {
   if (s === "ok") return "bg-emerald-500/10 text-emerald-700";
   if (s === "updating") return "bg-sky-500/10 text-sky-700";
   if (s === "outdated") return "bg-amber-500/10 text-amber-800";
   if (s === "fail") return "bg-red-500/10 text-red-600";
   return "bg-foreground/5 text-muted";
+}
+
+function kindTone(k: ForceResultRow["kind"]) {
+  if (k === "accepted" || k === "already_latest") return "text-emerald-700";
+  if (k === "skipped") return "text-amber-700";
+  return "text-red-600";
+}
+
+function kindLabel(k: ForceResultRow["kind"]) {
+  if (k === "accepted") return "Accepted";
+  if (k === "already_latest") return "Already latest";
+  if (k === "skipped") return "Queued (unreachable)";
+  return "Failed";
+}
+
+function semverCmp(a: string, b: string) {
+  const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  return 0;
+}
+
+function recomputeStats(rows: FleetInstall[], latestVersion: string | null): FleetStats {
+  let onLatest = 0, outdated = 0, updating = 0, fail = 0;
+  for (const r of rows) {
+    if (r.status === "updating") updating++;
+    if (r.status === "fail") fail++;
+    const behindLatest = !!(latestVersion && semverCmp(r.version, latestVersion) < 0);
+    const hasPending = !!(r.pending_version && semverCmp(r.version, r.pending_version) < 0);
+    if (behindLatest || hasPending || r.status === "outdated") outdated++;
+    else if (latestVersion && semverCmp(r.version, latestVersion) >= 0) onLatest++;
+  }
+  return { total: rows.length, latest: onLatest, outdated, updating, fail, rows };
 }
 
 export function AshwaReleasesManager({
@@ -52,7 +104,14 @@ export function AshwaReleasesManager({
   const [busy, setBusy] = useState(false);
   const [forceBusy, setForceBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [forceReport, setForceReport] = useState<ForceReport | null>(null);
+  const [liveFleet, setLiveFleet] = useState(fleet);
   const [cfg, setCfg] = useState(config);
+
+  useEffect(() => { setLiveFleet(fleet); }, [fleet]);
+  useEffect(() => { setCfg(config); }, [config]);
+
+  const stats = useMemo(() => liveFleet, [liveFleet]);
   const [cfgMsg, setCfgMsg] = useState<{ ok: boolean; t: string } | null>(null);
 
   async function upload(e: React.FormEvent) {
@@ -100,21 +159,58 @@ export function AshwaReleasesManager({
     const label = siteUid || "__all__";
     if (!confirm(siteUid
       ? `Force update ${siteUid} to ${latestVersion || "latest"} now?`
-      : `Force update ALL ${fleet.total} installs to ${latestVersion || "latest"} now?`)) return;
-    setForceBusy(label); setMsg(null);
+      : `Force update ALL ${stats.total} installs to ${latestVersion || "latest"} now?`)) return;
+    setForceBusy(label);
+    setForceReport(null);
     const r = await fetch("/api/admin/ashwa-fleet", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(siteUid ? { site_uid: siteUid } : {}),
     });
-    const j = await r.json().catch(() => ({}));
+    const j = await r.json().catch(() => ({})) as {
+      error?: string;
+      version?: string;
+      results?: ForceResultRow[];
+      summary?: ForceSummary;
+      installs?: FleetInstall[];
+    };
     setForceBusy(null);
-    if (r.ok) {
-      const okN = Array.isArray(j.results) ? j.results.filter((x: { ok: boolean }) => x.ok).length : 0;
-      const n = Array.isArray(j.results) ? j.results.length : 0;
-      setMsg({ ok: true, t: `Force update → ${j.version}: ${okN}/${n} push accepted (unreachable hosts still pull on heartbeat).` });
-      router.refresh();
-    } else setMsg({ ok: false, t: j.error || "Force update failed" });
+    if (!r.ok) {
+      setForceReport({
+        version: latestVersion || "?",
+        scope: siteUid ? "one" : "all",
+        summary: { accepted: 0, already_latest: 0, skipped: 0, failed: 1, total: 1 },
+        results: [{ site_uid: siteUid || "*", name: null, ok: false, kind: "failed", detail: j.error || "Force update failed" }],
+        at: Date.now(),
+      });
+      return;
+    }
+    const results = Array.isArray(j.results) ? j.results : [];
+    const summary = j.summary ?? {
+      accepted: results.filter((x) => x.kind === "accepted").length,
+      already_latest: results.filter((x) => x.kind === "already_latest").length,
+      skipped: results.filter((x) => x.kind === "skipped").length,
+      failed: results.filter((x) => x.kind === "failed").length,
+      total: results.length,
+    };
+    setForceReport({
+      version: String(j.version || latestVersion || "?"),
+      scope: siteUid ? "one" : "all",
+      summary,
+      results,
+      at: Date.now(),
+    });
+    // Instantly refresh row status/version from API payload, then revalidate server props
+    if (Array.isArray(j.installs) && j.installs.length) {
+      const byUid = new Map(j.installs.map((i) => [i.site_uid, i]));
+      const nextRows = liveFleet.rows.map((row) => byUid.get(row.site_uid) ?? row);
+      // include any new rows
+      for (const inst of j.installs) {
+        if (!nextRows.some((r) => r.site_uid === inst.site_uid)) nextRows.push(inst);
+      }
+      setLiveFleet(recomputeStats(nextRows, latestVersion));
+    }
+    router.refresh();
   }
 
   return (
@@ -138,7 +234,7 @@ export function AshwaReleasesManager({
           </div>
           <button
             type="button"
-            disabled={!!forceBusy || !fleet.total || !latestVersion}
+            disabled={!!forceBusy || !stats.total || !latestVersion}
             onClick={() => forceUpdate()}
             className="inline-flex items-center gap-2 rounded-full bg-foreground px-4 py-2.5 text-sm font-semibold text-background disabled:opacity-50"
             data-force-all
@@ -146,12 +242,56 @@ export function AshwaReleasesManager({
             <Zap className="size-4" />{forceBusy === "__all__" ? "Forcing…" : "Force update all"}
           </button>
         </div>
+
+        {forceReport && (
+          <div
+            className={cn(
+              "mt-4 rounded-xl border px-4 py-3",
+              forceReport.summary.failed > 0 ? "border-red-500/30 bg-red-500/5" : "border-emerald-500/30 bg-emerald-500/5",
+            )}
+            data-force-result
+            role="status"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-foreground" data-force-result-title>
+                  Force → Ashwa {forceReport.version}
+                  {forceReport.scope === "one" ? " (one install)" : " (all installs)"}
+                </p>
+                <p className="mt-1 text-sm text-muted" data-force-result-summary>
+                  <span className="font-semibold text-emerald-700">{forceReport.summary.accepted} accepted</span>
+                  {" · "}
+                  <span className="font-semibold text-emerald-700">{forceReport.summary.already_latest} already latest</span>
+                  {" · "}
+                  <span className="font-semibold text-amber-700">{forceReport.summary.skipped} queued (unreachable)</span>
+                  {" · "}
+                  <span className="font-semibold text-red-600">{forceReport.summary.failed} failed</span>
+                  <span className="text-muted"> / {forceReport.summary.total}</span>
+                </p>
+              </div>
+              <button type="button" aria-label="Dismiss" onClick={() => setForceReport(null)} className="rounded-full p-1 text-muted hover:bg-foreground/5 hover:text-foreground">
+                <X className="size-4" />
+              </button>
+            </div>
+            <ul className="mt-3 max-h-48 space-y-1.5 overflow-y-auto text-xs" data-force-result-list>
+              {forceReport.results.map((row) => (
+                <li key={row.site_uid} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t border-border/60 pt-1.5 first:border-0 first:pt-0" data-force-result-row={row.site_uid}>
+                  <span className="font-semibold text-foreground">{row.name || row.site_uid}</span>
+                  <span className="font-mono text-[10px] text-muted">{row.site_uid}</span>
+                  <span className={cn("font-bold uppercase tracking-wide", kindTone(row.kind))}>{kindLabel(row.kind)}</span>
+                  <span className="text-muted">{row.detail}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-fleet-stats>
           {[
-            ["Registered", fleet.total, "text-foreground"],
-            ["On latest", fleet.latest, "text-emerald-600"],
-            ["Outdated", fleet.outdated, "text-amber-700"],
-            ["Updating / fail", `${fleet.updating} / ${fleet.fail}`, "text-sky-700"],
+            ["Registered", stats.total, "text-foreground"],
+            ["On latest", stats.latest, "text-emerald-600"],
+            ["Outdated", stats.outdated, "text-amber-700"],
+            ["Updating / fail", `${stats.updating} / ${stats.fail}`, "text-sky-700"],
           ].map(([label, value, tone]) => (
             <div key={String(label)} className="rounded-xl border border-border/80 bg-background/60 px-4 py-3">
               <p className="text-[11px] font-medium uppercase tracking-wide text-muted">{label}</p>
@@ -169,7 +309,7 @@ export function AshwaReleasesManager({
               </tr>
             </thead>
             <tbody>
-              {fleet.rows.map((inst) => (
+              {stats.rows.map((inst) => (
                 <tr key={inst.id} className="border-b border-border last:border-0" data-fleet-row={inst.site_uid}>
                   <td className="px-4 py-3">
                     <p className="font-semibold">{inst.name || inst.handle || inst.site_uid}</p>
@@ -201,7 +341,7 @@ export function AshwaReleasesManager({
                   </td>
                 </tr>
               ))}
-              {!fleet.rows.length && (
+              {!stats.rows.length && (
                 <tr><td colSpan={5} className="px-4 py-8 text-center text-muted">No installs registered yet. An Ashwa site heartbeats here after Tools / seller load.</td></tr>
               )}
             </tbody>
