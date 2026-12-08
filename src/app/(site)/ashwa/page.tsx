@@ -92,6 +92,76 @@ export default async function AshwaPage() {
         </div>
       </section>
 
+      {/* Feature screenshots — products, news, seller, mobile */}
+      <section className="relative isolate overflow-hidden py-16 md:py-24">
+        <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-foreground/[.03] via-transparent to-transparent" />
+        <div className="container-x">
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="text-[11px] font-bold tracking-[4px] text-accent">INSIDE ASHWA</p>
+            <h2 className="mt-3 font-display text-3xl font-extrabold tracking-tight sm:text-5xl">Storefront, catalogue &amp; seller desk</h2>
+            <p className="mt-4 text-muted">Recent product, news and seller surfaces — the same premium UI you get on your own PHP hosting.</p>
+          </div>
+
+          <div className="mt-14 grid items-center gap-10 lg:grid-cols-[1.15fr_0.85fr]">
+            <Reveal>
+              <LaptopFrame src="/ashwa/features/feature-news-storefront.webp" alt="Ashwa storefront news journal" />
+              <p className="mt-5 font-display text-xl font-bold">News on the storefront</p>
+              <p className="mt-1.5 text-sm text-muted">Editorial cards for stories, tips and offers — shoppers stay on your brand.</p>
+            </Reveal>
+            <Reveal delay={0.08}>
+              <div className="overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-[0_40px_100px_-50px_rgba(15,23,42,.45)]">
+                <div className="relative aspect-[16/11]">
+                  <Image src="/ashwa/features/feature-seller-dash.webp" alt="Ashwa seller dashboard" fill sizes="(min-width:1024px) 480px, 94vw" className="object-cover object-top" />
+                </div>
+              </div>
+              <p className="mt-5 font-display text-xl font-bold">Seller dashboard</p>
+              <p className="mt-1.5 text-sm text-muted">Orders, quick actions, revenue pulse — run the shop from one desk.</p>
+            </Reveal>
+          </div>
+
+          <div className="mt-16 grid gap-8 lg:grid-cols-2">
+            <Reveal>
+              <div className="overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-[0_40px_100px_-50px_rgba(15,23,42,.45)]">
+                <div className="relative aspect-[16/11]">
+                  <Image src="/ashwa/features/feature-products-excel.webp" alt="Ashwa products Excel import export" fill sizes="(min-width:1024px) 560px, 94vw" className="object-cover object-top" />
+                </div>
+              </div>
+              <p className="mt-5 font-display text-xl font-bold">Products · Excel import</p>
+              <p className="mt-1.5 text-sm text-muted">Move a full catalogue with a styled workbook — match by ID or SKU.</p>
+            </Reveal>
+            <Reveal delay={0.08}>
+              <div className="overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-[0_40px_100px_-50px_rgba(15,23,42,.45)]">
+                <div className="relative aspect-[16/11]">
+                  <Image src="/ashwa/features/feature-seller-reviews.webp" alt="Ashwa buyer reviews moderation" fill sizes="(min-width:1024px) 560px, 94vw" className="object-cover object-top" />
+                </div>
+              </div>
+              <p className="mt-5 font-display text-xl font-bold">Buyer reviews</p>
+              <p className="mt-1.5 text-sm text-muted">Approve, hide or delete with product thumbs and verified badges.</p>
+            </Reveal>
+          </div>
+
+          <div className="mt-20">
+            <div className="mx-auto max-w-xl text-center">
+              <p className="text-[11px] font-bold tracking-[4px] text-accent">ON YOUR PHONE</p>
+              <h3 className="mt-3 font-display text-2xl font-extrabold tracking-tight sm:text-4xl">Catalogue, news &amp; reviews in your pocket</h3>
+            </div>
+            <div className="mt-12 grid items-end gap-10 sm:grid-cols-3 sm:gap-6">
+              {[
+                ["/ashwa/features/feature-products-mobile.webp", "Products", "Live, draft and Excel from mobile."],
+                ["/ashwa/features/feature-news-mobile.webp", "News cards", "Storefront journal that reads premium."],
+                ["/ashwa/features/feature-seller-mobile.webp", "Reviews", "Moderate buyer feedback on the go."],
+              ].map(([src, t, d], i) => (
+                <Reveal key={t} delay={i * 0.07}>
+                  <PhoneFrame src={src} alt={t} className={`mx-auto w-[220px] sm:w-[min(100%,260px)] ${i === 1 ? "sm:-translate-y-10" : ""}`} />
+                  <p className="mt-6 text-center font-display text-lg font-bold">{t}</p>
+                  <p className="mt-1 text-center text-sm text-muted">{d}</p>
+                </Reveal>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section className="container-x py-16 md:py-24">
         <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr]">
           <div>

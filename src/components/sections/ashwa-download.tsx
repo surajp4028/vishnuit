@@ -60,7 +60,7 @@ export async function AshwaDownload() {
             <p className="mt-3 text-muted">The same seller desk as Vishnu Stores — running on your hosting.</p>
             <div className="mt-8 overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-[0_40px_100px_-50px_rgba(15,23,42,.5)]">
               <div className="relative aspect-[16/10]">
-                <Image src="/ashwa/seller-dashboard.webp" alt="Ashwa seller dashboard" fill sizes="(min-width:1024px) 560px, 94vw" className="object-cover object-top" />
+                <Image src="/ashwa/features/feature-seller-dash.webp" alt="Ashwa seller dashboard" fill sizes="(min-width:1024px) 560px, 94vw" className="object-cover object-top" />
               </div>
             </div>
           </Reveal>

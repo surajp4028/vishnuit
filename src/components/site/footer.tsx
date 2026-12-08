@@ -97,6 +97,19 @@ export function Footer({ settings, services }: { settings: Settings; services: S
                 <li key={h}><Link href={h} className="group inline-flex items-center gap-1 text-white/65 transition hover:text-white">{l}<ArrowUpRight className="size-3 opacity-0 transition group-hover:opacity-100" /></Link></li>
               ))}
             </ul>
+            <p className="mt-10 mb-5 text-xs font-semibold tracking-[0.18em] text-[#f5c542] uppercase">Product</p>
+            <Link href="/ashwa" className="group inline-flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] py-2.5 pr-4 pl-2.5 transition hover:border-white/25 hover:bg-white/[0.07]">
+              <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-white ring-1 ring-white/15">
+                <Image src="/brand/ashwa-mark.png" alt="" width={28} height={28} className="size-7 object-contain" />
+              </span>
+              <span className="min-w-0">
+                <span className="flex items-center gap-1.5 text-sm font-semibold text-white">
+                  Ashwa
+                  <ArrowUpRight className="size-3.5 text-white/45 transition group-hover:text-white" />
+                </span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-white/45">Self-hosted store</span>
+              </span>
+            </Link>
           </div>
           <div className="sm:col-span-2">
             <p className="mb-5 text-xs font-semibold tracking-[0.18em] text-[#f5c542] uppercase">Services</p>
