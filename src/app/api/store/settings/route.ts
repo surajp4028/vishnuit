@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { isCatalogKey } from "@/lib/server/s3";
 import { exec } from "@/lib/server/db";
-import { PAGE_KEYS, effectivePlan, encryptSecret, getCatalogConfig, getStoreForUser, storeForOwner, type StorePages, type StorePayments, type StoreTax, type StoreTestimonials, type StoreFront, HIGHLIGHT_ICONS, type HighlightIcon, hydrateReviewSettings } from "@/lib/server/catalog";
+import { PAGE_KEYS, effectivePlan, encryptSecret, getCatalogConfig, getStoreForUser, storeForOwner, hydrateShipping, type StorePages, type StorePayments, type StoreTax, type StoreTestimonials, type StoreFront, HIGHLIGHT_ICONS, type HighlightIcon, hydrateReviewSettings } from "@/lib/server/catalog";
 import { requireStoreApi, str } from "@/lib/server/store-auth";
 
 /** Social links must be real https URLs (blocks javascript: and other schemes). */
@@ -101,15 +101,7 @@ export async function PATCH(req: Request) {
       highlights: hl.length ? hl : store.storefront.highlights,
       map: { on: map.on !== false, query: str(map.query, 300), zoom: Math.min(20, Math.max(3, Math.round(Number(map.zoom) || 15))) },
       look: f.look === "minimal" || f.look === "soft" ? f.look : "sharp",
-      shipping: (() => {
-        const x = (f.shipping ?? {}) as Record<string, unknown>;
-        const n = (v: unknown) => Math.min(1_000_000, Math.max(0, Math.round((Number(v) || 0) * 100) / 100));
-        const ret = (x.returns ?? {}) as Record<string, unknown>;
-        return {
-          cod: n(x.cod), upi: n(x.upi), razorpay: n(x.razorpay), freeAbove: n(x.freeAbove), minOrder: n(x.minOrder), perItem: x.perItem !== false,
-          returns: { on: Boolean(ret.on), days: Math.min(60, Math.max(1, Math.round(Number(ret.days) || 7))) },
-        };
-      })(),
+      shipping: hydrateShipping(f.shipping ?? store.storefront.shipping),
       closed: (() => { const x = (f.closed ?? {}) as Record<string, unknown>; return { on: Boolean(x.on), message: str(x.message, 200) }; })(),
       guestCheckout: f.guestCheckout !== false,
       reviews: hydrateReviewSettings(f.reviews ?? store.storefront.reviews),
@@ -122,15 +114,9 @@ export async function PATCH(req: Request) {
 
   // Delivery tab saves only the delivery rules (doesn't touch banners etc.).
   if (b.shipping && !b.storefront) {
-    const x = b.shipping as Record<string, unknown>;
-    const n = (v: unknown) => Math.min(1_000_000, Math.max(0, Math.round((Number(v) || 0) * 100) / 100));
-    const ret = (x.returns ?? {}) as Record<string, unknown>;
     storefront = {
       ...storefront,
-      shipping: {
-        cod: n(x.cod), upi: n(x.upi), razorpay: n(x.razorpay), freeAbove: n(x.freeAbove), minOrder: n(x.minOrder), perItem: x.perItem !== false,
-        returns: { on: Boolean(ret.on), days: Math.min(60, Math.max(1, Math.round(Number(ret.days) || 7))) },
-      },
+      shipping: hydrateShipping(b.shipping),
       ...(b.guestCheckout !== undefined ? { guestCheckout: Boolean(b.guestCheckout) } : {}),
     };
   }

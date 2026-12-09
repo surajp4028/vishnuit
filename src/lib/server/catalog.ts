@@ -4,6 +4,10 @@ import { cache } from "react";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { query, queryOne } from "./db";
 import { siteUrl } from "@/lib/site";
+import {
+  cleanZones, DEFAULT_ORIGIN_STATE, matchShippingZone, zoneFreeAbove, zoneMethodRate,
+  type ShipDest, type ShippingRules,
+} from "@/lib/shipping-zones";
 
 /* ---------------- plans (admin can edit prices/limits in Admin → Catalog Stores) ---------------- */
 export type PlanKey = "free" | "starter" | "growth" | "premium";
@@ -96,8 +100,8 @@ export type StoreFront = {
   /** home = show the "Our story" block on the home page (default on). */
   about: { images: string[]; heading: string; home: boolean };
   look: "sharp" | "minimal" | "soft";
-  /** perItem: charge × quantity (default) instead of once per order. returns = customer return window after delivery. */
-  shipping: { cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem: boolean; returns: { on: boolean; days: number } };
+  /** perItem: charge × quantity (default) instead of once per order. returns = customer return window after delivery. Zones = Woo-style destination rates. */
+  shipping: ShippingRules;
   closed: { on: boolean; message: string };
   /**
    * Guest checkout: when on, a shopper who isn't logged in can still place an order.
@@ -123,7 +127,10 @@ export const emptyFront = (): StoreFront => ({
   map: { on: true, query: "", zoom: 15 },
   about: { images: [], heading: "", home: true },
   look: "sharp",
-  shipping: { cod: 79, upi: 49, razorpay: 49, freeAbove: 1500, minOrder: 0, perItem: true, returns: { on: false, days: 7 } },
+  shipping: {
+    cod: 79, upi: 49, razorpay: 49, freeAbove: 1500, minOrder: 0, perItem: true, returns: { on: false, days: 7 },
+    originState: "07", zonesEnabled: false, zones: [],
+  },
   closed: { on: false, message: "" },
   guestCheckout: true,
   reviews: emptyReviewSettings(),
@@ -166,18 +173,7 @@ function hydrateFront(f: Partial<StoreFront>): StoreFront {
     highlights: Array.isArray(f.highlights) && f.highlights.length ? f.highlights : d.highlights,
     map: { ...d.map, ...(f.map ?? {}) },
     look: f.look === "minimal" || f.look === "soft" ? f.look : "sharp",
-    shipping: (() => {
-      // Older stores saved one `flat` charge for every method.
-      const x = (f.shipping ?? {}) as Partial<StoreFront["shipping"]> & { flat?: number; returns?: { on?: unknown; days?: unknown } };
-      if (!f.shipping) return d.shipping;
-      const flat = Number(x.flat) || 0;
-      const m = (v: unknown) => (v == null ? flat : Number(v) || 0);
-      const days = Math.min(60, Math.max(1, Math.round(Number(x.returns?.days) || 7)));
-      return {
-        cod: m(x.cod), upi: m(x.upi), razorpay: m(x.razorpay), freeAbove: Number(x.freeAbove) || 0, minOrder: Number(x.minOrder) || 0, perItem: x.perItem !== false,
-        returns: { on: Boolean(x.returns?.on), days },
-      };
-    })(),
+    shipping: hydrateShipping(f.shipping),
     closed: { on: Boolean(f.closed?.on), message: f.closed?.message ?? "" },
     guestCheckout: f.guestCheckout !== false,
     reviews: hydrateReviewSettings(f.reviews),
@@ -419,11 +415,34 @@ export type OrderQuote = {
 };
 export const GST_RATES = [0, 3, 5, 12, 18, 28] as const;
 
-/** Delivery charge for a payment method (free above the threshold). */
-/** Delivery charge: free at/above the free-delivery amount, else the method's rate (× quantity when charged per item). */
-export function shippingFor(items: number, qty: number, sh: StoreFront["shipping"], method: PayMethod) {
-  if (sh.freeAbove > 0 && items >= sh.freeAbove) return 0;
-  const rate = Math.max(0, sh[method] || 0);
+/** Normalize shipping rules from storefront JSON (legacy flat → today’s shape). */
+export function hydrateShipping(raw: unknown): ShippingRules {
+  const d = emptyFront().shipping;
+  const x = (raw ?? {}) as Partial<ShippingRules> & { flat?: number; returns?: { on?: unknown; days?: unknown } };
+  if (!raw || typeof raw !== "object") return d;
+  const flat = Number(x.flat) || 0;
+  const m = (v: unknown) => (v == null ? flat : Number(v) || 0);
+  const days = Math.min(60, Math.max(1, Math.round(Number(x.returns?.days) || 7)));
+  const origin = String(x.originState ?? DEFAULT_ORIGIN_STATE).trim();
+  return {
+    cod: m(x.cod), upi: m(x.upi), razorpay: m(x.razorpay),
+    freeAbove: Number(x.freeAbove) || 0, minOrder: Number(x.minOrder) || 0, perItem: x.perItem !== false,
+    returns: { on: Boolean(x.returns?.on), days },
+    originState: /^\d{2}$/.test(origin) ? origin : DEFAULT_ORIGIN_STATE,
+    zonesEnabled: Boolean(x.zonesEnabled),
+    zones: cleanZones(x.zones),
+  };
+}
+
+/**
+ * Delivery charge: free at/above the free-delivery amount, else the method's rate
+ * (× quantity when charged per item). When zones are on, destination picks the zone.
+ */
+export function shippingFor(items: number, qty: number, sh: StoreFront["shipping"], method: PayMethod, dest?: ShipDest) {
+  const zone = sh.zonesEnabled ? matchShippingZone(sh.zones, dest ?? {}) : null;
+  const freeAbove = zoneFreeAbove(zone, sh.freeAbove);
+  if (freeAbove > 0 && items >= freeAbove) return 0;
+  const rate = zoneMethodRate(zone, sh, method);
   return sh.perItem === false ? rate : Math.round(rate * Math.max(1, qty) * 100) / 100;
 }
 
@@ -438,6 +457,7 @@ export function quoteOrder(
   lines: { price: number; qty: number; gst_rate?: number | null; off?: number; product_type?: string }[],
   s: Pick<Store, "tax" | "storefront">, buyerState: string | null | undefined, method: PayMethod,
   coupon?: { code: string; freeShipping?: boolean } | null,
+  dest?: ShipDest,
 ): OrderQuote {
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const items = r2(lines.reduce((n, l) => n + l.price * l.qty, 0));
@@ -447,7 +467,8 @@ export function quoteOrder(
   const net = r2(items - discount);
   const taxOn = Boolean(s.tax.gstin);
   const digitalOnly = lines.length > 0 && lines.every((l) => l.product_type === "digital");
-  const shipping = digitalOnly || coupon?.freeShipping ? 0 : shippingFor(net, lines.reduce((n, l) => n + l.qty, 0), s.storefront.shipping, method);
+  const shipDest: ShipDest = { state: dest?.state ?? buyerState, pincode: dest?.pincode, city: dest?.city };
+  const shipping = digitalOnly || coupon?.freeShipping ? 0 : shippingFor(net, lines.reduce((n, l) => n + l.qty, 0), s.storefront.shipping, method, shipDest);
   // Value per GST rate (gross, as entered by the seller, after the discount).
   const gross = new Map<number, number>();
   for (const l of lines) {

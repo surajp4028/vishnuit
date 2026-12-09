@@ -1,8 +1,10 @@
 "use client";
 import { useState } from "react";
-import { Lock, Loader2 } from "lucide-react";
+import { Lock, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { api, btnDark, card, Field, ImagePick, input, Toggle } from "./ui";
+import { api, btnDark, btnLight, card, Field, ImagePick, input, Toggle } from "./ui";
+import { GST_STATES, stateName } from "@/lib/gst-states";
+import { DEFAULT_ORIGIN_STATE, defaultZones, type ShippingZone } from "@/lib/shipping-zones";
 
 type PageKey = "privacy" | "terms" | "refund" | "shipping";
 export type S = {
@@ -16,7 +18,11 @@ export type S = {
   pageDefaults?: Record<PageKey, string>;
   storefront?: { shipping: Ship; guestCheckout?: boolean; reviews?: ReviewCfg };
 };
-type Ship = { cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem?: boolean; returns?: { on: boolean; days: number } };
+type Ship = {
+  cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem?: boolean;
+  returns?: { on: boolean; days: number };
+  originState?: string; zonesEnabled?: boolean; zones?: ShippingZone[];
+};
 type ReviewWho = "anyone" | "customers" | "verified";
 type ReviewCfg = { enabled: boolean; who: ReviewWho; autoApprove: boolean; autoApproveHighOnly: boolean; verifiedBadge: boolean };
 type Testi = { id: string; name: string; place: string; text: string; rating: number; on: boolean };
@@ -35,8 +41,37 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
   const c = (k: keyof S["contact"], v: string) => setS({ ...s, contact: { ...s.contact, [k]: v } });
   const [ship, setShip] = useState<Ship>(() => {
     const d = store.storefront?.shipping ?? { cod: 0, upi: 0, razorpay: 0, freeAbove: 0, minOrder: 0 };
-    return { ...d, returns: { on: Boolean(d.returns?.on), days: Math.min(60, Math.max(1, Number(d.returns?.days) || 7)) } };
+    return {
+      ...d,
+      returns: { on: Boolean(d.returns?.on), days: Math.min(60, Math.max(1, Number(d.returns?.days) || 7)) },
+      originState: d.originState && /^\d{2}$/.test(d.originState) ? d.originState : DEFAULT_ORIGIN_STATE,
+      zonesEnabled: Boolean(d.zonesEnabled),
+      zones: Array.isArray(d.zones) ? d.zones : [],
+    };
   });
+  const setZone = (id: string, patch: Partial<ShippingZone>) =>
+    setShip({ ...ship, zones: (ship.zones ?? []).map((z) => (z.id === id ? { ...z, ...patch } : z)) });
+  const removeZone = (id: string) => setShip({ ...ship, zones: (ship.zones ?? []).filter((z) => z.id !== id) });
+  const addZone = () => {
+    const n = (ship.zones?.length ?? 0) + 1;
+    setShip({
+      ...ship,
+      zonesEnabled: true,
+      zones: [...(ship.zones ?? []), {
+        id: `zone-${Date.now().toString(36)}`, name: `Zone ${n}`, sort: n * 10,
+        states: [], pinPrefixes: [], cities: [], catchAll: false,
+        cod: ship.cod, upi: ship.upi, razorpay: ship.razorpay, freeAbove: null,
+      }],
+    });
+  };
+  const applyDelhiPreset = () => {
+    const zones = defaultZones().map((z) =>
+      z.id === "delhi-ncr"
+        ? { ...z, cod: Math.min(ship.cod, 49) || 49, upi: Math.min(ship.upi, 29) || 29, razorpay: Math.min(ship.razorpay, 29) || 29 }
+        : { ...z, cod: ship.cod || 79, upi: ship.upi || 49, razorpay: ship.razorpay || 49 },
+    );
+    setShip({ ...ship, zonesEnabled: true, originState: DEFAULT_ORIGIN_STATE, zones });
+  };
   const [guestCheckout, setGuestCheckout] = useState(store.storefront?.guestCheckout !== false);
   const [rev, setRev] = useState<ReviewCfg>(() => {
     const r = store.storefront?.reviews;
@@ -240,13 +275,145 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
       {section === "delivery" && (
         <div className="space-y-4">
           <div className={cn(card, "space-y-4 p-5")}>
-            <div><p className="font-display text-lg font-bold">Delivery charge by payment method</p><p className="text-sm text-muted">Charge more for Cash on Delivery (higher courier cost & returns) and less for prepaid. 0 = free.</p></div>
+            <div>
+              <p className="font-display text-lg font-bold">Ships from</p>
+              <p className="text-sm text-muted">Your dispatch state (default Delhi). Used with GST for interstate vs local supply, and as the home base for zone rates.</p>
+            </div>
+            <select
+              value={ship.originState || DEFAULT_ORIGIN_STATE}
+              onChange={(e) => setShip({ ...ship, originState: e.target.value })}
+              className={input}
+            >
+              {GST_STATES.map(([c, n]) => <option key={c} value={c}>{n} ({c})</option>)}
+            </select>
+          </div>
+
+          <div className={cn(card, "space-y-4 p-5")}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="font-display text-lg font-bold">Shipping zones</p>
+                <p className="text-sm text-muted">Woo-style rates by destination — e.g. cheaper in Delhi NCR, higher for Rest of India. Match order: PIN → city → state → catch-all.</p>
+              </div>
+              <Toggle
+                on={Boolean(ship.zonesEnabled)}
+                onChange={(v) => setShip({
+                  ...ship,
+                  zonesEnabled: v,
+                  zones: v && !(ship.zones?.length) ? defaultZones() : ship.zones,
+                  originState: ship.originState || DEFAULT_ORIGIN_STATE,
+                })}
+                label="Use zones"
+                sub={ship.zonesEnabled ? "Zone rates apply at checkout" : "Flat rates below only"}
+              />
+            </div>
+            {ship.zonesEnabled && (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={applyDelhiPreset} className={cn(btnLight, "!py-2 text-xs")}>Delhi NCR + Rest of India preset</button>
+                  <button type="button" onClick={addZone} className={cn(btnLight, "!py-2 text-xs")}><Plus className="size-3.5" /> Add zone</button>
+                </div>
+                <div className="space-y-3">
+                  {(ship.zones ?? []).map((z) => (
+                    <div key={z.id} className="space-y-3 rounded-2xl border border-border p-4">
+                      <div className="flex items-start gap-2">
+                        <input value={z.name} onChange={(e) => setZone(z.id, { name: e.target.value })} className={cn(input, "flex-1 py-2.5 font-semibold")} placeholder="Zone name" />
+                        <button type="button" onClick={() => removeZone(z.id)} className="grid size-10 place-items-center rounded-full text-red-500 hover:bg-red-500/10" aria-label="Remove zone"><Trash2 className="size-4" /></button>
+                      </div>
+                      <label className="flex items-center gap-2 text-sm font-semibold">
+                        <input type="checkbox" checked={z.catchAll} onChange={(e) => setZone(z.id, { catchAll: e.target.checked })} className="accent-black" />
+                        Catch-all (Rest of India — when nothing else matches)
+                      </label>
+                      {!z.catchAll && (
+                        <>
+                          <Field label="States" hint="GST codes. Tap to toggle.">
+                            <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-border p-2">
+                              {GST_STATES.map(([c, n]) => {
+                                const on = z.states.includes(c);
+                                return (
+                                  <button
+                                    key={c}
+                                    type="button"
+                                    onClick={() => setZone(z.id, { states: on ? z.states.filter((x) => x !== c) : [...z.states, c] })}
+                                    className={cn("rounded-full border px-2.5 py-1 text-[11px] font-semibold", on ? "border-foreground bg-foreground text-background" : "border-border text-muted")}
+                                    title={n}
+                                  >
+                                    {n}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </Field>
+                          <Field label="PIN prefixes" hint="Comma-separated, e.g. 110, 122, 121, 201 for Delhi NCR">
+                            <input
+                              value={z.pinPrefixes.join(", ")}
+                              onChange={(e) => setZone(z.id, { pinPrefixes: e.target.value.split(/[,\s]+/).map((s) => s.replace(/\D/g, "")).filter((s) => s.length >= 2).slice(0, 40) })}
+                              placeholder="110, 122, 121, 201"
+                              className={input}
+                            />
+                          </Field>
+                          <Field label="Cities (optional)" hint="Comma-separated">
+                            <input
+                              value={z.cities.join(", ")}
+                              onChange={(e) => setZone(z.id, { cities: e.target.value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).slice(0, 40) })}
+                              placeholder="delhi, noida, gurugram"
+                              className={input}
+                            />
+                          </Field>
+                        </>
+                      )}
+                      <div className="grid grid-cols-3 gap-2">
+                        {([["cod", "COD"], ["upi", "UPI"], ["razorpay", "Online"]] as const).map(([k, lab]) => (
+                          <Field key={k} label={lab}>
+                            <label className="flex items-center rounded-2xl border border-border bg-background px-3 focus-within:border-foreground/40">
+                              <span className="text-muted">₹</span>
+                              <input
+                                inputMode="numeric"
+                                value={z[k] || ""}
+                                onChange={(e) => setZone(z.id, { [k]: Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })}
+                                className="w-full bg-transparent px-2 py-2.5 text-[15px] outline-none"
+                              />
+                            </label>
+                          </Field>
+                        ))}
+                      </div>
+                      <Field label="Free above (optional)" hint="Leave empty to use the store-wide free-delivery amount">
+                        <label className="flex items-center rounded-2xl border border-border bg-background px-3 focus-within:border-foreground/40">
+                          <span className="text-muted">₹</span>
+                          <input
+                            inputMode="numeric"
+                            value={z.freeAbove ?? ""}
+                            onChange={(e) => {
+                              const t = e.target.value.replace(/[^\d.]/g, "");
+                              setZone(z.id, { freeAbove: t === "" ? null : Number(t) || 0 });
+                            }}
+                            placeholder="Store default"
+                            className="w-full bg-transparent px-2 py-2.5 text-[15px] outline-none"
+                          />
+                        </label>
+                      </Field>
+                    </div>
+                  ))}
+                </div>
+                {(ship.zones ?? []).length > 0 && (
+                  <p className="rounded-2xl bg-foreground/[.03] px-4 py-3 text-sm text-muted">
+                    Preview: {(ship.zones ?? []).map((z) => `${z.name} COD ₹${z.cod} / UPI ₹${z.upi}`).join(" · ")}. Origin {stateName(ship.originState || DEFAULT_ORIGIN_STATE)}.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className={cn(card, "space-y-4 p-5")}>
+            <div>
+              <p className="font-display text-lg font-bold">{ship.zonesEnabled ? "Fallback rates (when zones off / no match)" : "Delivery charge by payment method"}</p>
+              <p className="text-sm text-muted">{ship.zonesEnabled ? "Still used as defaults when seeding new zones, and if a destination somehow misses every zone." : "Charge more for Cash on Delivery (higher courier cost & returns) and less for prepaid. 0 = free."}</p>
+            </div>
             <div className="grid grid-cols-2 gap-1 rounded-full border border-border p-1 text-[13px] font-semibold">
               {([[true, "Per item (× quantity)"], [false, "Once per order"]] as [boolean, string][]).map(([v, l]) => (
                 <button key={l} type="button" onClick={() => setShip({ ...ship, perItem: v })} className={cn("rounded-full py-2", (ship.perItem !== false) === v ? "bg-foreground text-background" : "text-muted")}>{l}</button>
               ))}
             </div>
-            {([["cod", "Cash on delivery", "Most couriers charge extra for COD"], ["upi", "UPI transfer", "Shopper pays to your UPI / QR"], ["razorpay", "Online (Razorpay)", "Cards, UPI, net banking"]] as [Exclude<keyof Ship, "perItem" | "returns">, string, string][]).map(([k, l, d]) => (
+            {([["cod", "Cash on delivery", "Most couriers charge extra for COD"], ["upi", "UPI transfer", "Shopper pays to your UPI / QR"], ["razorpay", "Online (Razorpay)", "Cards, UPI, net banking"]] as ["cod" | "upi" | "razorpay", string, string][]).map(([k, l, d]) => (
               <div key={k} className="grid grid-cols-[1fr_8.5rem] items-center gap-3 sm:grid-cols-[1fr_11rem]">
                 <span><span className="block text-[15px] font-semibold">{l}</span><span className="block text-xs text-muted">{d}</span></span>
                 {money(k)}
@@ -254,12 +421,14 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
             ))}
           </div>
           <div className={cn(card, "grid gap-4 p-5 sm:grid-cols-2")}>
-            <Field label="Free delivery above" hint="Applies to every payment method. 0 = never free.">{money("freeAbove")}</Field>
+            <Field label="Free delivery above" hint="Applies to every payment method (unless a zone sets its own). 0 = never free.">{money("freeAbove")}</Field>
             <Field label="Minimum order value" hint="Orders below this can't be placed. 0 = no minimum.">{money("minOrder")}</Field>
           </div>
-          <p className="rounded-2xl bg-foreground/[.03] px-4 py-3 text-sm text-muted">
-            Shoppers will see: {(["cod", "upi", "razorpay"] as const).map((k) => `${k === "cod" ? "COD" : k === "upi" ? "UPI" : "Online"} ${ship[k] ? `₹${ship[k]}${ship.perItem !== false ? " per item" : ""}` : "free"}`).join(" · ")}{ship.freeAbove ? ` — FREE delivery above ₹${ship.freeAbove.toLocaleString("en-IN")}` : ""}{ship.minOrder ? ` · minimum order ₹${ship.minOrder.toLocaleString("en-IN")}` : ""}. Update your announcement bar in Storefront to match.
-          </p>
+          {!ship.zonesEnabled && (
+            <p className="rounded-2xl bg-foreground/[.03] px-4 py-3 text-sm text-muted">
+              Shoppers will see: {(["cod", "upi", "razorpay"] as const).map((k) => `${k === "cod" ? "COD" : k === "upi" ? "UPI" : "Online"} ${ship[k] ? `₹${ship[k]}${ship.perItem !== false ? " per item" : ""}` : "free"}`).join(" · ")}{ship.freeAbove ? ` — FREE delivery above ₹${ship.freeAbove.toLocaleString("en-IN")}` : ""}{ship.minOrder ? ` · minimum order ₹${ship.minOrder.toLocaleString("en-IN")}` : ""}. Update your announcement bar in Storefront to match.
+            </p>
+          )}
 
           <div className={cn(card, "space-y-4 p-5")}>
             <div>

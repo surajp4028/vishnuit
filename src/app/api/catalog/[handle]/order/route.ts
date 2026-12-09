@@ -78,7 +78,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
   // so the shopper never pays a different amount from the one they saw.
   const applied = b.coupon ? await applyCoupon(store, b.coupon, items, phone) : null;
   if (applied && "error" in applied) return Response.json({ error: applied.error, coupon: true }, { status: 422 });
-  const quote = quoteOrder(applied ? items.map((i, k) => ({ ...i, off: applied.offs[k] })) : items, store, state, method, applied ? { code: applied.coupon.code, freeShipping: applied.freeShipping } : null);
+  const quote = quoteOrder(
+    applied ? items.map((i, k) => ({ ...i, off: applied.offs[k] })) : items,
+    store, state, method,
+    applied ? { code: applied.coupon.code, freeShipping: applied.freeShipping } : null,
+    { state, pincode: pincode || null, city: city || null },
+  );
   if (method === "upi" && (await query("SELECT id FROM store_orders WHERE store_id=? AND utr=? LIMIT 1", [store.id, utr])).length) return Response.json({ error: "This UTR was already used for another order. Please check the transaction ID." }, { status: 409 });
   // `subtotal` is what the shopper actually pays (items + GST if extra + shipping).
   const subtotal = quote.total;

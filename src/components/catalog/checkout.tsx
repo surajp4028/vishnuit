@@ -14,7 +14,10 @@ const box = "rounded-2xl border border-border bg-card p-4 sm:p-5";
 const step = (n: number, t: string) => <p className="flex items-center gap-2.5 font-display text-[15px] font-bold"><span className="grid size-6 place-items-center rounded-full bg-foreground text-[11px] text-background">{n}</span>{t}</p>;
 
 /** Cart + checkout on one page (built for phones). */
-type Rules = { cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem?: boolean; closed: string; gstRate: number; gstOn: boolean; inclusive: boolean };
+type Rules = {
+  cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem?: boolean;
+  zonesEnabled?: boolean; closed: string; gstRate: number; gstOn: boolean; inclusive: boolean;
+};
 const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
 export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = true }: { handle: string; base: string; storeName: string; pay: { cod: boolean; upi: boolean; vpa: string; qr: string | null; razorpay: boolean }; rules: Rules; guestCheckout?: boolean }) {
@@ -24,6 +27,8 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
   const [gstOpen, setGstOpen] = useState(false);
   const [gstin, setGstin] = useState("");
   const [stateSel, setStateSel] = useState("");
+  const [pinSel, setPinSel] = useState("");
+  const [citySel, setCitySel] = useState("");
   const gstValid = GSTIN_RE.test(gstin);
   // Server quote: today's prices, stock, delivery and GST (incl. GST on delivery) — the exact amount the order will charge.
   type SQ = { total: number; shipping: number; gst: number; inclusive: boolean; items: number; discount?: number; coupon?: string | null };
@@ -44,7 +49,7 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
     let off = false;
     setQuoting(true);
     const t = setTimeout(async () => {
-      const r = await fetch(`/api/catalog/@${handle}/quote`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: lines.map((l) => ({ id: l.id, variant: l.variant ?? undefined, qty: l.qty })), state: stateSel, method, coupon: code || undefined, phone: me?.phone ?? undefined }) }).catch(() => null);
+      const r = await fetch(`/api/catalog/@${handle}/quote`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: lines.map((l) => ({ id: l.id, variant: l.variant ?? undefined, qty: l.qty })), state: stateSel, pincode: pinSel || undefined, city: citySel || undefined, method, coupon: code || undefined, phone: me?.phone ?? undefined }) }).catch(() => null);
       const j = r ? await r.json().catch(() => ({})) : {};
       if (off) return;
       setQuoting(false);
@@ -56,7 +61,7 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
       } else { setSq(null); setSqErr(j.error || ""); }
     }, 250);
     return () => { off = true; clearTimeout(t); };
-  }, [cartKey, stateSel, method, ready, handle, code, me?.phone]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cartKey, stateSel, pinSel, citySel, method, ready, handle, code, me?.phone]); // eslint-disable-line react-hooks/exhaustive-deps
   const [err, setErr] = useState("");
   const [done, setDone] = useState<{ orderNo: string; subtotal: number } | null>(null);
   // "Checkout" in the bag drawer links to /cart#address — jump straight to the address once the bag has loaded.
@@ -72,6 +77,8 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
     if (!me) return;
     const st = String(shipPref.state ?? "").trim();
     if (st && !stateSel) setStateSel(st.length === 2 ? st : (GST_STATES.find(([, n]) => n.toLowerCase() === st.toLowerCase())?.[0] ?? st));
+    if (shipPref.pincode && !pinSel) setPinSel(String(shipPref.pincode).replace(/\D/g, "").slice(0, 6));
+    if (shipPref.city && !citySel) setCitySel(String(shipPref.city));
   }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function place(e: React.FormEvent<HTMLFormElement>) {
@@ -147,11 +154,16 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
   // Same rule as the server: free above the limit, else rate × quantity (or once per order if the seller chose that).
   const qtyAll = lines.reduce((n, l) => n + l.qty, 0);
   const disc = sq?.discount ?? 0;
-  const rateFor = (m: "cod" | "upi" | "razorpay") => (coupon?.freeShipping || (rules.freeAbove > 0 && total - disc >= rules.freeAbove) ? 0 : (rules[m] || 0) * (rules.perItem === false ? 1 : Math.max(1, qtyAll)));
-  const shipping = sq ? sq.shipping : rateFor(method);
+  const zonesOn = Boolean(rules.zonesEnabled);
+  const rateFor = (m: "cod" | "upi" | "razorpay") => {
+    // With zones, only the live server quote knows the rate for this PIN/state.
+    if (zonesOn) return method === m && sq ? sq.shipping : null;
+    return coupon?.freeShipping || (rules.freeAbove > 0 && total - disc >= rules.freeAbove) ? 0 : (rules[m] || 0) * (rules.perItem === false ? 1 : Math.max(1, qtyAll));
+  };
+  const shipping = sq ? sq.shipping : (zonesOn ? 0 : (rateFor(method) ?? 0));
   // GST is per product (falls back to the store rate). It only changes the total when prices exclude GST.
   const gstExtra = sq ? (sq.inclusive ? 0 : sq.gst) : rules.gstOn && !rules.inclusive ? Math.round(lines.reduce((n, l) => n + l.price * l.qty * (l.gst ?? rules.gstRate), 0)) / 100 : 0;
-  const anyDelivery = rules.cod > 0 || rules.upi > 0 || rules.razorpay > 0;
+  const anyDelivery = zonesOn || rules.cod > 0 || rules.upi > 0 || rules.razorpay > 0;
   const grand = sq ? sq.total : Math.round((total + gstExtra + shipping) * 100) / 100;
   const short = rules.minOrder > 0 && total < rules.minOrder ? rules.minOrder - total : 0;
   const upiLink = pay.vpa ? `upi://pay?pa=${encodeURIComponent(pay.vpa)}&pn=${encodeURIComponent(storeName)}&am=${grand.toFixed(2)}&cu=INR` : null;
@@ -215,8 +227,8 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
               <input key={`l1${shipPref.line1 ?? ""}`} name="line1" required minLength={5} maxLength={250} defaultValue={shipPref.line1 ?? ""} placeholder="House / flat no., building, street, area" autoComplete="address-line1" className={cn(field, "sm:col-span-2")} />
               <input key={`lm${shipPref.landmark ?? ""}`} name="landmark" maxLength={120} defaultValue={shipPref.landmark ?? ""} placeholder="Landmark (optional)" autoComplete="address-line2" className={cn(field, "sm:col-span-2")} />
               <div className="grid grid-cols-[2fr_3fr] gap-2.5 sm:col-span-2">
-                <input key={`pin${shipPref.pincode ?? ""}`} name="pincode" required inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} title="6-digit PIN code" defaultValue={shipPref.pincode ?? ""} placeholder="PIN code" autoComplete="postal-code" onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, "").slice(0, 6); }} className={field} />
-                <input key={`city${shipPref.city ?? ""}`} name="city" required minLength={2} maxLength={80} defaultValue={shipPref.city ?? ""} placeholder="City / town" autoComplete="address-level2" className={field} />
+                <input key={`pin${shipPref.pincode ?? ""}`} name="pincode" required inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} title="6-digit PIN code" defaultValue={pinSel || shipPref.pincode || ""} placeholder="PIN code" autoComplete="postal-code" onInput={(e) => { const v = e.currentTarget.value.replace(/\D/g, "").slice(0, 6); e.currentTarget.value = v; setPinSel(v); }} className={field} />
+                <input key={`city${shipPref.city ?? ""}`} name="city" required minLength={2} maxLength={80} defaultValue={citySel || shipPref.city || ""} placeholder="City / town" autoComplete="address-level2" onInput={(e) => setCitySel(e.currentTarget.value)} className={field} />
               </div>
               <select name="state" required value={stateSel} onChange={(e) => setStateSel(e.target.value)} className={cn(field, "sm:col-span-2")}><option value="" disabled>State</option>{GST_STATES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
               <input key={`e${me?.email ?? ""}`} name="email" type="email" defaultValue={me?.email ?? ""} placeholder="Email for order updates (optional)" autoComplete="email" className={cn(field, "sm:col-span-2")} />
@@ -246,7 +258,11 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
                   <input type="radio" checked={method === m.k} onChange={() => setMethod(m.k)} className="accent-black" />
                   <m.icon className="size-5 shrink-0 text-foreground/70" />
                   <span className="min-w-0 flex-1"><span className="block text-sm font-bold">{m.t}</span><span className="block truncate text-xs text-muted">{m.d}</span></span>
-                  {anyDelivery && <span className={cn("shrink-0 text-[11px] font-bold", rateFor(m.k) ? "text-muted" : "text-emerald-600")}>{rateFor(m.k) ? `+${rupee(rateFor(m.k))} delivery` : "FREE delivery"}</span>}
+                  {anyDelivery && (() => {
+                    const r = rateFor(m.k);
+                    if (r == null) return <span className="shrink-0 text-[11px] font-bold text-muted">by location</span>;
+                    return <span className={cn("shrink-0 text-[11px] font-bold", r ? "text-muted" : "text-emerald-600")}>{r ? `+${rupee(r)} delivery` : "FREE delivery"}</span>;
+                  })()}
                 </label>
               ))}
             </div>
