@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Archive, BarChart3, CreditCard, TicketPercent, ExternalLink, Globe, FileText, Home, Images, LayoutGrid, LogOut, MessageSquareQuote, Tags, MoreHorizontal, Package, Palette, Settings, ShoppingBag, Truck, UserRound, Users, X } from "lucide-react";
+import { Archive, BarChart3, CreditCard, TicketPercent, ExternalLink, Globe, FileText, Home, Images, LayoutGrid, LogOut, MapPinned, MessageSquareQuote, Tags, MoreHorizontal, Package, Palette, Settings, ShoppingBag, Truck, UserRound, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -16,6 +16,7 @@ const NAV = [
   { href: "/seller/customers", label: "Customers", icon: Users },
   { href: "/seller/coupons", label: "Coupons", icon: TicketPercent },
   { href: "/seller/reviews", label: "Buyer reviews", icon: MessageSquareQuote, badge: "reviews" as const },
+  { href: "/seller/settings?tab=delivery", label: "Delivery rates", icon: MapPinned },
   { href: "/seller/shipping", label: "Shiprocket", icon: Truck },
   { href: "/seller/sales", label: "Sales & reports", icon: BarChart3 },
   { href: "/seller/storefront", label: "Storefront", icon: Palette },
@@ -129,7 +130,7 @@ export function SellerShell({ store, user, newOrders, pendingReviews = 0, childr
             </Link>
             );
           })}
-          <button onClick={() => setMore(true)} className={cn("relative flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-semibold", ["/seller/customers", "/seller/coupons", "/seller/reviews", "/seller/shipping", "/seller/invoices", "/seller/billing", "/seller/settings"].some((h) => path?.startsWith(h)) ? "text-accent" : "text-muted")}>
+          <button onClick={() => setMore(true)} className={cn("relative flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-semibold", ["/seller/customers", "/seller/coupons", "/seller/reviews", "/seller/shipping", "/seller/invoices", "/seller/billing", "/seller/settings", "/seller/backup", "/seller/domain", "/seller/media"].some((h) => path?.startsWith(h)) || path?.includes("tab=delivery") ? "text-accent" : "text-muted")}>
             <MoreHorizontal className="size-5" />More
             {pendingReviews > 0 && <span className="absolute top-0 right-[22%] rounded-full bg-red-500 px-1.5 text-[9px] text-white">{pendingReviews}</span>}
           </button>
