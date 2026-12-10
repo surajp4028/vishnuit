@@ -8,6 +8,8 @@ import {
   cleanZones, DEFAULT_ORIGIN_STATE, matchShippingZone, zoneFreeAbove, zoneMethodRate,
   type ShipDest, type ShippingRules,
 } from "@/lib/shipping-zones";
+import { emptyAppearance, hydrateAppearance, type StoreAppearance } from "@/lib/store-appearance";
+export type { StoreAppearance };
 
 /* ---------------- plans (admin can edit prices/limits in Admin → Catalog Stores) ---------------- */
 export type PlanKey = "free" | "starter" | "growth" | "premium";
@@ -114,6 +116,8 @@ export type StoreFront = {
   favicon: string | null;
   /** Floating WhatsApp button: on/off and an optional number different from the store contact. */
   wa: { on: boolean; number: string };
+  /** Ashwa-style header / footer / menus / general chrome (seller Appearance). */
+  appearance: StoreAppearance;
 };
 export const emptyFront = (): StoreFront => ({
   banners: [], interval: 5,
@@ -137,6 +141,7 @@ export const emptyFront = (): StoreFront => ({
   pixels: { meta: "", ga: "" },
   favicon: null,
   wa: { on: true, number: "" },
+  appearance: emptyAppearance(),
 });
 export type StorePayments = { cod: boolean; upi: { on: boolean; vpa: string; qr_key: string | null }; razorpay: { on: boolean; key_id: string; secret_enc: string | null } };
 export type Store = {
@@ -166,13 +171,15 @@ const json = <T,>(v: unknown, fallback: T): T => {
 
 function hydrateFront(f: Partial<StoreFront>): StoreFront {
   const d = emptyFront();
+  const look = f.look === "minimal" || f.look === "soft" ? f.look : "sharp";
+  const appearance = hydrateAppearance((f as { appearance?: unknown }).appearance, look);
   return {
     banners: Array.isArray(f.banners) ? f.banners : [],
     interval: Number(f.interval) >= 2 ? Number(f.interval) : d.interval,
     bar: { ...d.bar, ...(f.bar ?? {}) },
     highlights: Array.isArray(f.highlights) && f.highlights.length ? f.highlights : d.highlights,
     map: { ...d.map, ...(f.map ?? {}) },
-    look: f.look === "minimal" || f.look === "soft" ? f.look : "sharp",
+    look: appearance.general.look || look,
     shipping: hydrateShipping(f.shipping),
     closed: { on: Boolean(f.closed?.on), message: f.closed?.message ?? "" },
     guestCheckout: f.guestCheckout !== false,
@@ -181,6 +188,7 @@ function hydrateFront(f: Partial<StoreFront>): StoreFront {
     favicon: typeof f.favicon === "string" ? f.favicon : null,
     wa: { on: f.wa?.on !== false, number: typeof f.wa?.number === "string" ? f.wa.number : "" },
     about: { images: Array.isArray(f.about?.images) ? f.about.images.slice(0, 2) : [], heading: f.about?.heading ?? "", home: f.about?.home !== false },
+    appearance,
   };
 }
 

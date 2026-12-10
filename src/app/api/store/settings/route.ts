@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { isCatalogKey } from "@/lib/server/s3";
 import { exec } from "@/lib/server/db";
 import { PAGE_KEYS, effectivePlan, encryptSecret, getCatalogConfig, getStoreForUser, storeForOwner, hydrateShipping, type StorePages, type StorePayments, type StoreTax, type StoreTestimonials, type StoreFront, HIGHLIGHT_ICONS, type HighlightIcon, hydrateReviewSettings } from "@/lib/server/catalog";
+import { hydrateAppearance } from "@/lib/store-appearance";
 import { requireStoreApi, str } from "@/lib/server/store-auth";
 
 /** Social links must be real https URLs (blocks javascript: and other schemes). */
@@ -95,12 +96,14 @@ export async function PATCH(req: Request) {
       title: str(x.title, 40), sub: str(x.sub, 60), on: x.on !== false,
     }));
     const map = (f.map ?? {}) as { on?: unknown; query?: unknown; zoom?: unknown };
+    const look = f.look === "minimal" || f.look === "soft" ? f.look : "sharp";
+    const appearance = hydrateAppearance(f.appearance ?? store.storefront.appearance, look);
     storefront = {
       banners, interval: Math.min(15, Math.max(2, Math.round(Number(f.interval) || 5))),
       bar: { on: Boolean(bar.on), items: (Array.isArray(bar.items) ? bar.items : []).map((x) => str(x, 120)).filter(Boolean).slice(0, 6) },
       highlights: hl.length ? hl : store.storefront.highlights,
       map: { on: map.on !== false, query: str(map.query, 300), zoom: Math.min(20, Math.max(3, Math.round(Number(map.zoom) || 15))) },
-      look: f.look === "minimal" || f.look === "soft" ? f.look : "sharp",
+      look: appearance.general.look || look,
       shipping: hydrateShipping(f.shipping ?? store.storefront.shipping),
       closed: (() => { const x = (f.closed ?? {}) as Record<string, unknown>; return { on: Boolean(x.on), message: str(x.message, 200) }; })(),
       guestCheckout: f.guestCheckout !== false,
@@ -109,7 +112,14 @@ export async function PATCH(req: Request) {
       wa: (() => { const w = (f.wa ?? {}) as { on?: unknown; number?: unknown }; const d = String(w.number ?? "").replace(/\D/g, ""); const n = d.length === 10 ? `91${d}` : d.length === 12 && d.startsWith("91") ? d : ""; return { on: w.on !== false, number: n }; })(),
       pixels: (() => { const x = (f.pixels ?? {}) as Record<string, unknown>; return { meta: str(x.meta, 20).replace(/\D/g, ""), ga: str(x.ga, 20).toUpperCase() }; })(),
       about: (() => { const a = (f.about ?? {}) as { images?: unknown; heading?: unknown; home?: unknown }; return { images: (Array.isArray(a.images) ? a.images : []).filter((k) => k && ownKey(k)).slice(0, 2).map(String), heading: str(a.heading, 120), home: a.home !== false }; })(),
+      appearance,
     };
+  }
+
+  // Appearance editor saves chrome only (header / footer / menus / general).
+  if (b.appearance && !b.storefront) {
+    const appearance = hydrateAppearance(b.appearance, storefront.look);
+    storefront = { ...storefront, appearance, look: appearance.general.look };
   }
 
   // Delivery tab saves only the delivery rules (doesn't touch banners etc.).

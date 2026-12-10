@@ -4,10 +4,11 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Heart, Loader2, Menu, Minus, Plus, Search, ShoppingBag, Trash2, UserRound, X } from "lucide-react";
+import { Heart, Loader2, Menu, Minus, Plus, Search, ShoppingBag, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa6";
 import { cn } from "@/lib/utils";
 import { rupee, useCart } from "./cart";
+import { defaultAppearHeader, menuForLocation, resolveMenuHref, type StoreAppearance } from "@/lib/store-appearance";
 
 type WishItem = { id: number; slug: string; name: string; price: number; image: string | null };
 
@@ -144,9 +145,9 @@ function CategoryBar({ base, path, activeCat, categories, allPick }: { base: str
 }
 
 /** Slide-in bag: Cart + Wishlist tabs. */
-function CartDrawer({ base, handle, onClose }: { base: string; handle: string; onClose: () => void }) {
+function CartDrawer({ base, handle, onClose, initialTab = "bag" }: { base: string; handle: string; onClose: () => void; initialTab?: "bag" | "wish" }) {
   const { lines, total, count, setQty, remove } = useCart();
-  const [tab, setTab] = useState<"bag" | "wish">("bag");
+  const [tab, setTab] = useState<"bag" | "wish">(initialTab);
   const [wish, setWish] = useState<WishItem[] | null>(null);
   const [wishErr, setWishErr] = useState<"login" | "error" | null>(null);
   const [wishBusy, setWishBusy] = useState(false);
@@ -359,10 +360,40 @@ function CartDrawer({ base, handle, onClose }: { base: string; handle: string; o
   );
 }
 
+type NavLink = { href: string; label: string; target?: "_self" | "_blank" };
+
+function fallbackNavLinks(base: string): NavLink[] {
+  return [
+    { href: base || "/", label: "Home" },
+    { href: `${base}/shop`, label: "Shop all" },
+    { href: `${base}/about`, label: "About" },
+    { href: `${base}/contact`, label: "Contact" },
+  ];
+}
+
+function primaryNavLinks(base: string, appearance?: StoreAppearance): NavLink[] {
+  if (!appearance) return fallbackNavLinks(base);
+  const items = menuForLocation(appearance, "primary");
+  if (!items.length) return fallbackNavLinks(base);
+  return items.map((it) => ({ href: resolveMenuHref(base, it.url), label: it.label, target: it.target }));
+}
+
+function mobileNavLinks(base: string, appearance?: StoreAppearance): NavLink[] {
+  if (!appearance) return fallbackNavLinks(base);
+  const mobile = menuForLocation(appearance, "mobile");
+  const items = mobile.length ? mobile : menuForLocation(appearance, "primary");
+  if (!items.length) return fallbackNavLinks(base);
+  return items.map((it) => ({ href: resolveMenuHref(base, it.url), label: it.label, target: it.target }));
+}
+
 /** Compact store header: logo · search · account · cart, with a category strip underneath. */
-export function StoreHeader({ base, handle, name, logo, categories, allPick }: { base: string; handle: string; name: string; logo: string | null; categories: Cat[]; allPick?: MenuPick | null }) {
+export function StoreHeader({ base, handle, name, logo, categories, allPick, appearance }: { base: string; handle: string; name: string; logo: string | null; categories: Cat[]; allPick?: MenuPick | null; appearance?: StoreAppearance }) {
+  const h = appearance?.header ?? defaultAppearHeader();
+  const CartIcon = h.cart_style === "cart" || h.icons.cart === "shopping-cart" ? ShoppingCart : ShoppingBag;
   const { count, ready, open: bagOpen, setOpen: setBag } = useCart();
   const [mounted, setMounted] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<"bag" | "wish">("bag");
+  const [wishCount, setWishCount] = useState(0);
   useEffect(() => setMounted(true), []);
   const [me, setMe] = useState<string | null>(null);
   useEffect(() => {
@@ -373,34 +404,103 @@ export function StoreHeader({ base, handle, name, logo, categories, allPick }: {
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
   useEffect(() => { setMenu(false); setSearch(false); setBag(false); }, [path, setBag]);
-  const links: [string, string][] = [["", "Home"], ["/shop", "Shop all"], ["/about", "About"], ["/contact", "Contact"]];
+  const primaryLinks = primaryNavLinks(base, appearance);
+  const drawerLinks = mobileNavLinks(base, appearance);
   const activeCat = path === `${base}/shop` ? sp.get("c") : null;
+  const linkActive = (href: string) => {
+    if (href === base || href === `${base}/`) return path === (base || "/");
+    return path?.startsWith(href);
+  };
+  const openBag = (tab: "bag" | "wish" = "bag") => { setDrawerTab(tab); setBag(true); };
+
+  useEffect(() => {
+    if (!h.show_wishlist || !h.wishlist_show_count) return;
+    let live = true;
+    fetch(`/api/catalog/${encodeURIComponent(handle)}/wishlist`)
+      .then((r) => r.json())
+      .then((j) => { if (live) setWishCount(Array.isArray(j.products) ? j.products.length : 0); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [handle, h.show_wishlist, h.wishlist_show_count]);
+
+  useEffect(() => {
+    if (!h.show_wishlist || !h.wishlist_show_count) return;
+    const sync = (e: Event) => {
+      const d = (e as CustomEvent<{ productId?: number; on?: boolean }>).detail;
+      if (d?.productId != null && d.on === false) setWishCount((n) => Math.max(0, n - 1));
+      else if (d?.on === true) setWishCount((n) => n + 1);
+    };
+    window.addEventListener("vit-wishlist", sync as EventListener);
+    return () => window.removeEventListener("vit-wishlist", sync as EventListener);
+  }, [h.show_wishlist, h.wishlist_show_count]);
+
+  const desktopSearchExpanded = h.search === "expanded";
+  const desktopSearchIcon = h.search === "icon";
+  const showMobileSearchBtn = h.mobile.show_search && h.search !== "hidden";
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur-xl">
+    <header className={cn("z-40", h.sticky && "sticky top-0", h.border && "border-b border-border/70", h.blur ? "bg-background/85 backdrop-blur-xl" : "bg-background")}>
       <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-3 sm:h-16 sm:gap-5 sm:px-6">
         <button onClick={() => setMenu(true)} aria-label="Menu" className="grid size-9 shrink-0 place-items-center rounded-full md:hidden"><Menu className="size-5" /></button>
         <Link href={base || "/"} className="flex min-w-0 shrink-0 items-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {logo ? <img src={logo} alt={name} className="h-8 w-auto max-w-[130px] object-contain sm:h-9" /> : <span className="truncate font-display text-[17px] font-extrabold tracking-tight sm:text-xl">{name}</span>}
+          {logo ? <img src={logo} alt={name} style={{ maxWidth: h.logo_width }} className="h-8 w-auto object-contain sm:h-9" /> : <span className="truncate font-display text-[17px] font-extrabold tracking-tight sm:text-xl">{name}</span>}
         </Link>
         <nav className="hidden items-center gap-6 text-[13px] font-semibold tracking-wide md:flex">
-          {links.slice(0, 2).map(([h, l]) => <Link key={l} href={base + h || "/"} className={cn("uppercase transition hover:text-foreground", (h === "" ? path === (base || "/") : path?.startsWith(base + h)) ? "text-foreground" : "text-muted")}>{l}</Link>)}
+          {primaryLinks.map((l) => <Link key={l.href + l.label} href={l.href} target={l.target} rel={l.target === "_blank" ? "noopener noreferrer" : undefined} className={cn("uppercase transition hover:text-foreground", linkActive(l.href) ? "text-foreground" : "text-muted")}>{l.label}</Link>)}
         </nav>
-        <div className="hidden max-w-md flex-1 md:block"><SearchBox base={base} handle={handle} /></div>
+        {desktopSearchExpanded && <div className="hidden max-w-md flex-1 md:block"><SearchBox base={base} handle={handle} /></div>}
         <div className="ml-auto flex items-center gap-1 sm:gap-2">
-          <button onClick={() => setSearch((s) => !s)} aria-label="Search" className="grid size-9 place-items-center rounded-full md:hidden">{search ? <X className="size-5" /> : <Search className="size-5" />}</button>
-          <Link href={me ? `${base}/account` : `${base}/login?next=${encodeURIComponent(path || base || "/")}`} aria-label={me ? "My account" : "Log in"} className="grid size-9 place-items-center rounded-full hover:bg-foreground/5 sm:size-10">{me ? <span className="grid size-8 place-items-center rounded-full bg-foreground text-[11px] font-bold text-background">{me}</span> : <UserRound className="size-5" />}</Link>
-          <button type="button" onClick={() => setBag(true)} aria-label="Open bag" className="relative grid size-9 place-items-center rounded-full hover:bg-foreground/5 sm:size-10">
-            <ShoppingBag className="size-5" />
-            {mounted && ready && count > 0 && <span className="absolute top-0.5 right-0 grid h-[18px] min-w-[18px] place-items-center rounded-pill bg-[#ff3f6c] px-1 text-[10px] font-bold text-white">{count}</span>}
-          </button>
+          {(showMobileSearchBtn || desktopSearchIcon) && (
+            <button onClick={() => setSearch((s) => !s)} aria-label="Search" className={cn("grid size-9 place-items-center rounded-full", desktopSearchIcon ? "md:grid" : "md:hidden")}>{search ? <X className="size-5" /> : <Search className="size-5" />}</button>
+          )}
+          {h.show_account && (
+            <Link href={me ? `${base}/account` : `${base}/login?next=${encodeURIComponent(path || base || "/")}`} aria-label={me ? "My account" : "Log in"} className="hidden size-9 place-items-center rounded-full hover:bg-foreground/5 sm:grid sm:size-10">{me ? <span className="grid size-8 place-items-center rounded-full bg-foreground text-[11px] font-bold text-background">{me}</span> : <UserRound className="size-5" />}</Link>
+          )}
+          {h.show_wishlist && (
+            <button type="button" onClick={() => openBag("wish")} aria-label="Open wishlist" className="relative hidden items-center gap-1.5 rounded-full hover:bg-foreground/5 sm:inline-flex sm:px-2 sm:py-1.5">
+              <span className="relative grid size-9 place-items-center sm:size-10">
+                <Heart className="size-5" />
+                {mounted && h.wishlist_show_count && wishCount > 0 && <span className="absolute top-0.5 right-0 grid h-[18px] min-w-[18px] place-items-center rounded-pill bg-[#ff3f6c] px-1 text-[10px] font-bold text-white">{wishCount}</span>}
+              </span>
+              {h.wishlist_show_label && <span className="hidden pr-1 text-[12px] font-semibold sm:inline">Wishlist</span>}
+            </button>
+          )}
+          {h.show_cart && (
+            <button type="button" onClick={() => openBag("bag")} aria-label="Open bag" className="relative hidden items-center gap-1.5 rounded-full hover:bg-foreground/5 sm:inline-flex sm:px-2 sm:py-1.5">
+              <span className="relative grid size-9 place-items-center sm:size-10">
+                <CartIcon className="size-5" />
+                {mounted && ready && h.cart_show_count && count > 0 && <span className="absolute top-0.5 right-0 grid h-[18px] min-w-[18px] place-items-center rounded-pill bg-[#ff3f6c] px-1 text-[10px] font-bold text-white">{count}</span>}
+              </span>
+              {h.cart_show_label && <span className="hidden pr-1 text-[12px] font-semibold sm:inline">Bag</span>}
+            </button>
+          )}
+          {/* Mobile action icons */}
+          <div className="flex items-center gap-1 sm:hidden">
+            {h.mobile.show_account && (
+              <Link href={me ? `${base}/account` : `${base}/login?next=${encodeURIComponent(path || base || "/")}`} aria-label={me ? "My account" : "Log in"} className="grid size-9 place-items-center rounded-full hover:bg-foreground/5">{me ? <span className="grid size-8 place-items-center rounded-full bg-foreground text-[11px] font-bold text-background">{me}</span> : <UserRound className="size-5" />}</Link>
+            )}
+            {h.mobile.show_wishlist && (
+              <button type="button" onClick={() => openBag("wish")} aria-label="Open wishlist" className="relative grid size-9 place-items-center rounded-full hover:bg-foreground/5">
+                <Heart className="size-5" />
+                {mounted && h.wishlist_show_count && wishCount > 0 && <span className="absolute top-0.5 right-0 grid h-[18px] min-w-[18px] place-items-center rounded-pill bg-[#ff3f6c] px-1 text-[10px] font-bold text-white">{wishCount}</span>}
+              </button>
+            )}
+            {h.mobile.show_cart && (
+              <button type="button" onClick={() => openBag("bag")} aria-label="Open bag" className="relative grid size-9 place-items-center rounded-full hover:bg-foreground/5">
+                <CartIcon className="size-5" />
+                {mounted && ready && h.cart_show_count && count > 0 && <span className="absolute top-0.5 right-0 grid h-[18px] min-w-[18px] place-items-center rounded-pill bg-[#ff3f6c] px-1 text-[10px] font-bold text-white">{count}</span>}
+              </button>
+            )}
+          </div>
         </div>
       </div>
-      {search && <div className="border-t border-border/70 px-3 py-2.5 md:hidden"><SearchBox base={base} handle={handle} autoFocus onDone={() => setSearch(false)} /></div>}
+      {search && (showMobileSearchBtn || desktopSearchIcon) && (
+        <div className={cn("border-t border-border/70 px-3 py-2.5", desktopSearchIcon ? "md:block" : "md:hidden")}><SearchBox base={base} handle={handle} autoFocus onDone={() => setSearch(false)} /></div>
+      )}
       {categories.length > 0 && <CategoryBar base={base} path={path} activeCat={activeCat} categories={categories} allPick={allPick ?? null} />}
 
-      {bagOpen && mounted && createPortal(<CartDrawer base={base} handle={handle} onClose={() => setBag(false)} />, document.body)}
+      {bagOpen && mounted && createPortal(<CartDrawer key={drawerTab} base={base} handle={handle} initialTab={drawerTab} onClose={() => setBag(false)} />, document.body)}
       {/* Rendered into <body>: the header's backdrop-blur would otherwise clip a fixed drawer to the header's height. */}
       {mounted && createPortal(
         <AnimatePresence>
@@ -420,7 +520,7 @@ export function StoreHeader({ base, handle, name, logo, categories, allPick }: {
                   <motion.button initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} transition={{ delay: 0.1 }} onClick={() => setMenu(false)} aria-label="Close" className="grid size-9 place-items-center rounded-full border border-border"><X className="size-4" /></motion.button>
                 </div>
                 <motion.div initial="hide" animate="show" variants={{ show: { transition: { staggerChildren: 0.045, delayChildren: 0.08 } } }} className="flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-8">
-                  {[...links.map(([h, l]) => ({ href: base + h || "/", label: l })), { href: me ? `${base}/account` : `${base}/login?next=${encodeURIComponent(path || base || "/")}`, label: me ? "My orders" : "Log in / Sign up" }].map((x) => (
+                  {[...drawerLinks, { href: me ? `${base}/account` : `${base}/login?next=${encodeURIComponent(path || base || "/")}`, label: me ? "My orders" : "Log in / Sign up" }].map((x) => (
                     <motion.div key={x.label} variants={{ hide: { opacity: 0, x: -20 }, show: { opacity: 1, x: 0 } }}>
                       <Link href={x.href} onClick={() => setMenu(false)} className="flex items-center justify-between rounded-xl px-3 py-3 text-[16px] font-semibold active:bg-foreground/5">{x.label}<span className="text-muted">›</span></Link>
                     </motion.div>

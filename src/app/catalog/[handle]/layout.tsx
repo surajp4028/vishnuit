@@ -9,6 +9,7 @@ import { AnnounceBar } from "@/components/catalog/announce-bar";
 import { ScrollTop } from "@/components/catalog/scroll-top";
 import { StorePixels } from "@/components/catalog/store-pixels";
 import { flattenTree, withChildren } from "@/lib/category-tree";
+import { appearanceGeneralCss } from "@/lib/store-appearance";
 import type { MenuPick } from "@/components/catalog/chrome";
 
 export const revalidate = 120;
@@ -51,14 +52,15 @@ export default async function StoreLayout({ children, params }: { children: Reac
   const allPick = allPickP ? pickOf(allPickP) : null;
   return (
     <CartProvider handle={s.handle}>
-      <div data-look={s.storefront.look} className="min-h-dvh bg-background text-foreground">
+      <div data-look={s.storefront.look} data-store-appear className="min-h-dvh bg-background text-foreground">
+        <style dangerouslySetInnerHTML={{ __html: appearanceGeneralCss(s.storefront.appearance.general) }} />
         <ScrollTop />
         <StorePixels meta={s.storefront.pixels.meta} ga={s.storefront.pixels.ga} />
         {s.storefront.closed.on && <div className="bg-amber-400 px-4 py-2 text-center text-[12.5px] font-semibold text-black">{s.storefront.closed.message || "We're taking a short break — you can browse, and orders open again soon."}</div>}
         {s.storefront.bar.on && <AnnounceBar items={s.storefront.bar.items} />}
-        <Suspense fallback={<div className="h-14 border-b border-border sm:h-16" />}><StoreHeader base={base} handle={s.handle} name={s.name} logo={logo} categories={cats} allPick={allPick} /></Suspense>
+        <Suspense fallback={<div className="h-14 border-b border-border sm:h-16" />}><StoreHeader base={base} handle={s.handle} name={s.name} logo={logo} categories={cats} allPick={allPick} appearance={s.storefront.appearance} /></Suspense>
         <main>{children}</main>
-        <StoreFooter store={s} base={base} logo={logo} categories={cats} />
+        <StoreFooter store={s} base={base} logo={logo} categories={cats} appearance={s.storefront.appearance} />
         <WhatsAppFloat number={s.storefront.wa.on ? s.storefront.wa.number || s.contact.whatsapp || "" : ""} store={s.name} />
       </div>
     </CartProvider>
