@@ -65,6 +65,7 @@ export async function uploadImage(input: File, kind: "product" | "logo" | "banne
     }
   }
   if (file.size > MAX_SEND) throw new Error(TOO_BIG);
+  onProgress?.(1); // show ring immediately (canvas shrink can take a beat before XHR starts)
   return new Promise((resolve, reject) => {
     const fd = new FormData();
     fd.append("file", file);
@@ -170,7 +171,10 @@ export function MediaPicker({ open, onClose, onPick, multiple = true, kind = "pr
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
             {ups.map((u) => (
               <div key={u.id} className="relative grid aspect-square place-items-center overflow-hidden rounded-xl border border-border bg-foreground/[.03]">
-                <ProgressRing pct={u.pct} />
+                <span className="flex flex-col items-center gap-1">
+                  <ProgressRing pct={u.pct} />
+                  <span className="text-[10px] font-semibold text-muted">{u.pct >= 100 ? "Processing…" : "Uploading…"}</span>
+                </span>
               </div>
             ))}
             {items?.map((m) => {
@@ -239,10 +243,11 @@ export function StorageBar({ usage, className }: { usage: Usage; className?: str
 /** Circular upload progress with the % in the middle. */
 export function ProgressRing({ pct }: { pct: number }) {
   const r = 18, c = 2 * Math.PI * r;
+  const showSpin = pct <= 0 || pct >= 100;
   return (
     <span className="relative grid size-14 place-items-center">
-      <svg viewBox="0 0 44 44" className="absolute inset-0 -rotate-90"><circle cx="22" cy="22" r={r} fill="none" stroke="currentColor" strokeOpacity=".12" strokeWidth="4" /><circle cx="22" cy="22" r={r} fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c - (c * pct) / 100} className="transition-[stroke-dashoffset] duration-200" /></svg>
-      <span className="text-[11px] font-bold">{pct >= 100 ? <Loader2 className="size-4 animate-spin" /> : `${pct}%`}</span>
+      <svg viewBox="0 0 44 44" className="absolute inset-0 -rotate-90"><circle cx="22" cy="22" r={r} fill="none" stroke="currentColor" strokeOpacity=".12" strokeWidth="4" /><circle cx="22" cy="22" r={r} fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c - (c * Math.max(pct, 2)) / 100} className="transition-[stroke-dashoffset] duration-200" /></svg>
+      <span className="text-[11px] font-bold">{showSpin ? <Loader2 className="size-4 animate-spin" /> : `${pct}%`}</span>
     </span>
   );
 }
@@ -253,17 +258,25 @@ export function ImagePick({ value, onChange, kind, label, aspect = "aspect-squar
   const [err, setErr] = useState("");
   const [lib, setLib] = useState(false);
   const url = imgUrl(value);
+  const uploading = pct != null;
   return (
     <div>
       <span className="mb-1.5 block text-[13px] font-semibold">{label}</span>
-      <button type="button" onClick={() => ref.current?.click()} className={cn("relative grid w-full place-items-center overflow-hidden rounded-2xl border border-dashed border-border bg-background", aspect)}>
+      <button type="button" disabled={uploading} onClick={() => ref.current?.click()} className={cn("relative grid w-full place-items-center overflow-hidden rounded-2xl border border-dashed border-border bg-background", aspect, uploading && "pointer-events-none")}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {url ? <img src={url} alt="" className="absolute inset-0 size-full object-contain p-2" /> : pct == null && <span className="flex flex-col items-center gap-1.5 text-xs text-muted"><ImagePlus className="size-5" />Tap to upload</span>}
-        {pct != null && <span className="absolute inset-0 grid place-items-center bg-background/80"><ProgressRing pct={pct} /></span>}
+        {url ? <img src={url} alt="" className={cn("absolute inset-0 size-full object-contain p-2", uploading && "opacity-40")} /> : !uploading && <span className="flex flex-col items-center gap-1.5 text-xs text-muted"><ImagePlus className="size-5" />Tap to upload</span>}
+        {uploading && (
+          <span className="absolute inset-0 z-10 grid place-items-center bg-background/80">
+            <span className="flex flex-col items-center gap-1.5">
+              <ProgressRing pct={pct} />
+              <span className="text-[11px] font-semibold text-muted">{pct >= 100 ? "Processing…" : "Uploading…"}</span>
+            </span>
+          </span>
+        )}
       </button>
       <div className="mt-1.5 flex items-center gap-3 text-xs font-medium">
-        <button type="button" onClick={() => setLib(true)} className="text-accent">Choose from library</button>
-        {value && <button type="button" onClick={() => onChange(null)} className="text-red-500">Remove</button>}
+        <button type="button" disabled={uploading} onClick={() => setLib(true)} className="text-accent disabled:opacity-40">Choose from library</button>
+        {value && <button type="button" disabled={uploading} onClick={() => onChange(null)} className="text-red-500 disabled:opacity-40">Remove</button>}
       </div>
       {err && <p className="mt-1 text-xs text-red-500">{err}</p>}
       <input ref={ref} type="file" accept="image/*" hidden onChange={async (e) => {
