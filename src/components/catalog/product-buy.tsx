@@ -69,7 +69,7 @@ export function ProductGallery({ images, name, badge, video }: { images: string[
   );
 }
 
-export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished, sizeGuideUrl }: { p: P; image: string | null; base: string; whatsapp: string; storeName: string; handle?: string; wished?: boolean; sizeGuideUrl?: string | null }) {
+export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished, sizeGuideUrl, taxInclusive = true, gstOn = false }: { p: P; image: string | null; base: string; whatsapp: string; storeName: string; handle?: string; wished?: boolean; sizeGuideUrl?: string | null; taxInclusive?: boolean; gstOn?: boolean }) {
   const router = useRouter();
   const { add } = useCart();
   const [sel, setSel] = useState<Record<string, string>>({});
@@ -161,7 +161,13 @@ export function ProductBuy({ p, image, base, whatsapp, storeName, handle, wished
         <p className="font-display text-[1.75rem] font-extrabold tracking-tight">{rupee(price)}</p>
         {off > 0 && <><p className="text-base text-muted">MRP <span className="line-through">{rupee(p.compare_price!)}</span></p><p className="text-base font-bold text-[#ff3f6c]">({off}% OFF)</p></>}
       </div>
-      <p className="mt-0.5 text-xs font-medium text-emerald-600">Inclusive of all taxes</p>
+      {gstOn ? (
+        <p className="mt-0.5 text-xs font-medium text-emerald-600">
+          {taxInclusive ? "Inclusive of all taxes" : `GST ${p.gst_rate != null ? `@ ${p.gst_rate}%` : ""} added at checkout`.replace(/\s+/g, " ").trim()}
+        </p>
+      ) : (
+        <p className="mt-0.5 text-xs font-medium text-muted">Taxes as applicable</p>
+      )}
       {p.product_type === "digital" && (
         <p className="mt-2 text-xs text-muted">Instant file access after payment · quantity is always 1. COD downloads stay locked until the seller confirms payment.</p>
       )}

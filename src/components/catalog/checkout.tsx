@@ -31,7 +31,8 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
   const [citySel, setCitySel] = useState("");
   const gstValid = GSTIN_RE.test(gstin);
   // Server quote: today's prices, stock, delivery and GST (incl. GST on delivery) — the exact amount the order will charge.
-  type SQ = { total: number; shipping: number; gst: number; inclusive: boolean; items: number; discount?: number; coupon?: string | null };
+  type TaxRate = { rate: number; taxable: number; gst: number; ship?: number; cgst?: number; sgst?: number };
+  type SQ = { total: number; shipping: number; gst: number; inclusive: boolean; igst?: boolean; items: number; taxable?: number; rate?: number; discount?: number; coupon?: string | null; rates?: TaxRate[] };
   const [sq, setSq] = useState<SQ | null>(null);
   const [sqErr, setSqErr] = useState("");
   type Addr = { line1?: string; landmark?: string; city?: string; state?: string; pincode?: string };
@@ -161,8 +162,12 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
     return coupon?.freeShipping || (rules.freeAbove > 0 && total - disc >= rules.freeAbove) ? 0 : (rules[m] || 0) * (rules.perItem === false ? 1 : Math.max(1, qtyAll));
   };
   const shipping = sq ? sq.shipping : (zonesOn ? 0 : (rateFor(method) ?? 0));
-  // GST is per product (falls back to the store rate). It only changes the total when prices exclude GST.
+  // Exclusive GST is added on top; inclusive GST is already inside item prices (still shown in the bill).
   const gstExtra = sq ? (sq.inclusive ? 0 : sq.gst) : rules.gstOn && !rules.inclusive ? Math.round(lines.reduce((n, l) => n + l.price * l.qty * (l.gst ?? rules.gstRate), 0)) / 100 : 0;
+  const gstShown = sq ? sq.gst : (rules.gstOn ? (rules.inclusive ? 0 : gstExtra) : 0);
+  const gstInclusive = sq ? sq.inclusive : rules.inclusive;
+  const gstIgst = Boolean(sq?.igst);
+  const gstRates = sq?.rates?.filter((r) => r.rate > 0 && r.gst > 0) ?? [];
   const anyDelivery = zonesOn || rules.cod > 0 || rules.upi > 0 || rules.razorpay > 0;
   const grand = sq ? sq.total : Math.round((total + gstExtra + shipping) * 100) / 100;
   const short = rules.minOrder > 0 && total < rules.minOrder ? rules.minOrder - total : 0;
@@ -314,10 +319,29 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
             <div className="mt-3 space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-muted">Items ({count})</span><span>{rupee(total)}</span></div>
               {disc > 0 && <div className="flex justify-between font-semibold text-emerald-600"><span>Coupon ({coupon?.code ?? sq?.coupon})</span><span>− {rupee(disc)}</span></div>}
-              {gstExtra > 0 && <div className="flex justify-between"><span className="text-muted">GST</span><span>{rupee(gstExtra)}</span></div>}
+              {gstShown > 0 && (
+                <div className="space-y-1">
+                  {gstRates.length > 1 ? gstRates.map((r) => (
+                    <div key={r.rate} className="flex justify-between">
+                      <span className="text-muted">{gstIgst ? `IGST @ ${r.rate}%` : `CGST+SGST @ ${r.rate}%`}{gstInclusive ? " (incl.)" : ""}</span>
+                      <span>{gstInclusive ? rupee(r.gst) : rupee(r.gst)}</span>
+                    </div>
+                  )) : (
+                    <div className="flex justify-between">
+                      <span className="text-muted">
+                        {gstIgst ? `IGST${sq?.rate ? ` @ ${sq.rate}%` : ""}` : `GST${sq?.rate ? ` @ ${sq.rate}%` : ""}`}
+                        {!gstIgst && gstRates[0]?.cgst != null ? ` (CGST ${rupee(gstRates[0].cgst!)} + SGST ${rupee(gstRates[0].sgst!)})` : ""}
+                        {gstInclusive ? " · included" : ""}
+                      </span>
+                      <span>{rupee(gstShown)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex justify-between"><span className="text-muted">Shipping{shipping && rules.perItem !== false && qtyAll > 1 ? <span className="text-xs"> ({rupee(rules[method] || 0)} × {qtyAll})</span> : null}</span><span className={shipping ? "" : "font-semibold text-emerald-600"}>{shipping ? rupee(shipping) : "FREE"}</span></div>
               <div className="flex justify-between border-t border-dashed border-border pt-2.5 font-display text-lg font-extrabold"><span>Total</span><span>{rupee(grand)}</span></div>
-              {rules.gstOn && rules.inclusive && <p className="text-[11px] text-muted">Prices include GST.</p>}
+              {rules.gstOn && gstInclusive && gstShown > 0 && <p className="text-[11px] text-muted">Item prices already include GST — total stays the same.</p>}
+              {rules.gstOn && gstInclusive && gstShown === 0 && <p className="text-[11px] text-muted">Prices include GST.</p>}
             </div>
             {toFree > 0 && <p className="mt-3 rounded-xl bg-emerald-500/10 px-3.5 py-2.5 text-xs font-semibold text-emerald-700">Add {rupee(toFree)} more for FREE delivery</p>}
             {short > 0 && <p className="mt-3 rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs font-semibold text-amber-700">Minimum order is {rupee(rules.minOrder)}.</p>}
