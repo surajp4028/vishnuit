@@ -397,6 +397,19 @@ export function handleProblem(h: string) {
 }
 export const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 80) || "item";
 
+/** Next free duplicate slug: stem-2, stem-3, … (strips trailing -N≥2 from source). */
+export async function nextCopySlug(storeId: number, slug: string): Promise<string> {
+  const raw = (slug || "item").trim() || "item";
+  const m = raw.match(/^(.*)-(\d+)$/);
+  const stem = m && Number(m[2]) >= 2 && m[1] ? m[1] : raw;
+  let n = 2;
+  while (await queryOne("SELECT id FROM store_products WHERE store_id=? AND slug=?", [storeId, `${stem}-${n}`])) {
+    n++;
+    if (n > 9999) return `${stem}-${Date.now().toString(36)}`;
+  }
+  return `${stem}-${n}`;
+}
+
 /* ---------------- images ---------------- */
 /** Public URL for a catalog image (proxied to a signed S3 link so the bucket stays private). */
 import { imgUrl as mediaUrl } from "@/lib/catalog-media";

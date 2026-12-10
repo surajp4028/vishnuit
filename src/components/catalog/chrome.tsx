@@ -295,7 +295,7 @@ function CartDrawer({ base, handle, onClose, initialTab = "bag" }: { base: strin
                 <div className="flex items-baseline justify-between"><span className="text-sm text-muted">Subtotal</span><span className="font-display text-xl font-extrabold">{rupee(total)}</span></div>
                 <p className="mt-0.5 text-xs text-muted">Delivery and taxes are shown at checkout.</p>
                 <div className="mt-4 grid grid-cols-2 gap-2.5">
-                  <Link href={`${base}/cart`} onClick={onClose} className="grid h-12 place-items-center rounded-pill border-2 border-foreground text-[13px] font-bold tracking-wide uppercase">View bag</Link>
+                  <Link href={`${base}/cart#bag`} onClick={onClose} className="grid h-12 place-items-center rounded-pill border-2 border-foreground text-[13px] font-bold tracking-wide uppercase">View bag</Link>
                   <Link href={`${base}/cart#address`} onClick={onClose} className="grid h-12 place-items-center rounded-pill bg-foreground text-[13px] font-bold tracking-wide text-background uppercase">Checkout</Link>
                 </div>
               </div>

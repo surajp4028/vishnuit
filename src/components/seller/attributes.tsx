@@ -34,7 +34,21 @@ export function ValuesEditor({ attr, onChange }: { attr: Attr; onChange: (a: Att
                 <input type="color" value={hex} onChange={(e) => onChange({ ...attr, swatches: { ...attr.swatches, [val]: e.target.value } })} className="absolute inset-0 cursor-pointer opacity-0" />
               </label>
             )}
-            <span className={colour ? "" : "pl-1.5"}>{val}</span>
+            <input
+              value={val}
+              title="Edit value — updates every product using this attribute"
+              onChange={(e) => {
+                const next = e.target.value;
+                const values = attr.values.map((x) => (x === val ? next : x));
+                const swatches = { ...(attr.swatches ?? {}) };
+                if (swatches[val] && next !== val) {
+                  swatches[next] = swatches[val];
+                  delete swatches[val];
+                }
+                onChange({ ...attr, values, swatches });
+              }}
+              className={cn("max-w-28 bg-transparent outline-none", colour ? "min-w-10" : "min-w-12 pl-1.5")}
+            />
             <button type="button" onClick={() => onChange({ ...attr, values: attr.values.filter((x) => x !== val) })} aria-label={`Remove ${val}`} className="grid size-5 place-items-center rounded-full text-muted hover:bg-foreground/10"><X className="size-3" /></button>
           </span>
         );
@@ -51,9 +65,12 @@ export function AttributesManager({ initial }: { initial: Attr[] }) {
   const missing = PRESETS.filter((p) => !list.some((a) => a.name.toLowerCase() === p.name.toLowerCase()));
   async function save() {
     setBusy(true); setMsg(null);
-    const r = await api<{ attributes: Attr[] }>("/api/store/attributes", "PUT", { attributes: list.filter((a) => a.name.trim()) });
+    const r = await api<{ attributes: Attr[]; message?: string; productsUpdated?: number }>("/api/store/attributes", "PUT", { attributes: list.filter((a) => a.name.trim()) });
     setBusy(false);
-    if (r.ok) { setList(r.data.attributes); setMsg({ ok: true, t: "Saved." }); } else setMsg({ ok: false, t: r.data.error || "Could not save." });
+    if (r.ok) {
+      setList(r.data.attributes);
+      setMsg({ ok: true, t: r.data.message || (r.data.productsUpdated ? `Saved — updated on ${r.data.productsUpdated} products too.` : "Saved.") });
+    } else setMsg({ ok: false, t: r.data.error || "Could not save." });
   }
   return (
     <div className="space-y-4">

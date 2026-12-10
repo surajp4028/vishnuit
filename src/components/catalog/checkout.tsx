@@ -65,9 +65,18 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
   }, [cartKey, stateSel, pinSel, citySel, method, ready, handle, code, me?.phone]); // eslint-disable-line react-hooks/exhaustive-deps
   const [err, setErr] = useState("");
   const [done, setDone] = useState<{ orderNo: string; subtotal: number } | null>(null);
-  // "Checkout" in the bag drawer links to /cart#address — jump straight to the address once the bag has loaded.
+  // Drawer: View bag → #bag (bag section); Checkout → #address (delivery).
+  const [pageTitle, setPageTitle] = useState("Your bag");
   useEffect(() => {
-    if (ready && lines.length && window.location.hash === "#address") setTimeout(() => document.getElementById("address")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+    if (!ready || !lines.length) return;
+    const hash = window.location.hash;
+    if (hash === "#address") {
+      setPageTitle("Checkout");
+      setTimeout(() => document.getElementById("address")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+    } else {
+      setPageTitle("Your bag");
+      if (hash === "#bag") setTimeout(() => document.getElementById("bag")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+    }
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { fetch("/api/account/me").then((r) => r.json()).then((j) => setMe(j?.user ?? null)).catch(() => setMe(null)); }, []);
   // Prefill delivery fields from the account shipping address (fallback: billing / flat address).
@@ -185,13 +194,13 @@ export function Checkout({ handle, base, storeName, pay, rules, guestCheckout = 
   return (
     <form id="checkout" onSubmit={place} className="mx-auto max-w-6xl px-3 pt-5 pb-32 sm:px-6 sm:pt-8 lg:pb-10">
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <h1 className="font-display text-2xl font-extrabold tracking-tight sm:text-3xl">Checkout <span className="text-base font-semibold text-muted">· {count} item{count > 1 ? "s" : ""}</span></h1>
+        <h1 className="font-display text-2xl font-extrabold tracking-tight sm:text-3xl">{pageTitle} <span className="text-base font-semibold text-muted">· {count} item{count > 1 ? "s" : ""}</span></h1>
         <p className="flex items-center gap-1.5 text-xs font-semibold text-muted"><ShieldCheck className="size-4 text-emerald-600" /> Safe & secure checkout</p>
       </div>
 
       <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_380px] lg:gap-6">
         <div className="space-y-4">
-          <div className={box}>
+          <div id="bag" className={cn(box, "scroll-mt-24")}>
             <div className="flex items-center justify-between">{step(1, "Your bag")}<Link href={`${base}/shop`} className="text-xs font-bold text-muted underline underline-offset-4">Add more</Link></div>
             <div className="mt-3 divide-y divide-border">
               {lines.map((l, i) => (

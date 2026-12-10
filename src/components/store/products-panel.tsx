@@ -116,6 +116,19 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
     await api(`/api/store/products/${p.id}`, "PATCH", { quick: true, ...patch });
   }
 
+  async function duplicate(p: P) {
+    if (full) return;
+    const r = await api<{ ok?: boolean; error?: string; product?: P }>(`/api/store/products/${p.id}/duplicate`, "POST", {});
+    if (!r.ok || !r.data.product) {
+      alert(r.data.error || "Could not duplicate product.");
+      return;
+    }
+    const copy = r.data.product;
+    setProducts([copy, ...products]);
+    setDupFrom(null);
+    setEdit(copy);
+  }
+
   async function applyBulk() {
     if (!sel.length || !bulkAction) return;
     setBulkBusy(true);
@@ -164,7 +177,7 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
   const Actions = ({ p }: { p: P }) => (
     <div className="flex items-center gap-1">
       <a href={view(p)} target="_blank" rel="noopener" title="View on store (new tab)" className="grid size-9 place-items-center rounded-full text-muted hover:bg-foreground/5 hover:text-foreground"><ExternalLink className="size-4" /></a>
-      <button onClick={() => { setDupFrom(p); setEdit("new"); }} disabled={full} title="Duplicate" className="grid size-9 place-items-center rounded-full text-muted hover:bg-foreground/5 hover:text-foreground disabled:opacity-30"><Copy className="size-4" /></button>
+      <button onClick={() => void duplicate(p)} disabled={full} title="Duplicate" className="grid size-9 place-items-center rounded-full text-muted hover:bg-foreground/5 hover:text-foreground disabled:opacity-30"><Copy className="size-4" /></button>
       <button onClick={() => setEdit(p)} title="Edit" className="grid size-9 place-items-center rounded-full text-muted hover:bg-foreground/5 hover:text-foreground"><Pencil className="size-4" /></button>
     </div>
   );
