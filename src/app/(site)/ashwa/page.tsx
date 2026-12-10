@@ -104,7 +104,7 @@ export default async function AshwaPage() {
 
           <div className="mt-14 grid items-center gap-10 lg:grid-cols-[1.15fr_0.85fr]">
             <Reveal>
-              <LaptopFrame src="/ashwa/features/feature-news-storefront.webp" alt="Ashwa storefront news journal" />
+              <LaptopFrame src="/ashwa/features/feature-news-storefront-v2.webp" alt="Ashwa storefront news journal" />
               <p className="mt-5 font-display text-xl font-bold">News on the storefront</p>
               <p className="mt-1.5 text-sm text-muted">Editorial cards for stories, tips and offers — shoppers stay on your brand.</p>
             </Reveal>
@@ -123,11 +123,11 @@ export default async function AshwaPage() {
             <Reveal>
               <div className="overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-[0_40px_100px_-50px_rgba(15,23,42,.45)]">
                 <div className="relative aspect-[16/11]">
-                  <Image src="/ashwa/features/feature-products-excel.webp" alt="Ashwa products Excel import export" fill sizes="(min-width:1024px) 560px, 94vw" className="object-cover object-top" />
+                  <Image src="/ashwa/features/feature-products-excel-v2.webp" alt="Ashwa products Excel import export" fill sizes="(min-width:1024px) 560px, 94vw" className="object-cover object-top" />
                 </div>
               </div>
               <p className="mt-5 font-display text-xl font-bold">Products · Excel import</p>
-              <p className="mt-1.5 text-sm text-muted">Move a full catalogue with a styled workbook — match by ID or SKU.</p>
+              <p className="mt-1.5 text-sm text-muted">Export the catalog, then choose an .xlsx and Upload &amp; import — match by ID or SKU.</p>
             </Reveal>
             <Reveal delay={0.08}>
               <div className="overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-[0_40px_100px_-50px_rgba(15,23,42,.45)]">
