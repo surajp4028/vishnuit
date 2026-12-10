@@ -1,7 +1,9 @@
+import { after } from "next/server";
 import { headers } from "next/headers";
 import { exec, queryOne } from "@/lib/server/db";
 import { rateLimit } from "@/lib/server/auth";
 import { findOrCreateUser, hashPassword, normEmail, normPhone, publicUser, startSession, type User } from "@/lib/server/users";
+import { sendStoreWelcomeMail } from "@/lib/server/store-welcome-mail";
 
 export async function POST(req: Request) {
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
@@ -11,6 +13,7 @@ export async function POST(req: Request) {
   const email = normEmail(b.email);
   const phone = normPhone(b.phone);
   const password = String(b.password ?? "");
+  const storeHandle = String(b.store ?? b.handle ?? "").trim().replace(/^@/, "").slice(0, 40) || null;
   if (name.length < 2) return Response.json({ error: "Please enter your name." }, { status: 422 });
   if (!email) return Response.json({ error: "Please enter a valid email." }, { status: 422 });
   if (!phone) return Response.json({ error: "Please enter a valid 10-digit mobile number." }, { status: 422 });
@@ -24,8 +27,11 @@ export async function POST(req: Request) {
       { status: 409 },
     );
   }
-  const u = await findOrCreateUser({ name, email, phone, source: "signup" });
+  const u = await findOrCreateUser({ name, email, phone, source: storeHandle ? "store" : "signup" });
   await exec("UPDATE users SET password_hash=? WHERE id=?", [hashPassword(password), u.id]);
   await startSession(u);
+  after(() => {
+    void sendStoreWelcomeMail({ to: email, name, storeHandle }).catch(() => {});
+  });
   return Response.json({ ok: true, user: publicUser(u) });
 }

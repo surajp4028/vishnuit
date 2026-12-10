@@ -171,12 +171,15 @@ export function RegisterForm({ base, google }: { base?: string; google?: boolean
   const sp = useSearchParams();
   const router = useRouter();
   const next = safeNext(sp.get("next"), base == null ? "/account" : base || "/");
+  const storeHandle = base?.match(/\/@([^/?#]+)/)?.[1] ?? "";
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [exists, setExists] = useState(false);
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setErr(""); setExists(false); setBusy(true);
-    const r = await post("/api/account/register", Object.fromEntries(new FormData(e.currentTarget)));
+    const body = Object.fromEntries(new FormData(e.currentTarget));
+    if (storeHandle) body.store = storeHandle;
+    const r = await post("/api/account/register", body);
     setBusy(false);
     if (r.ok) { router.replace(next); router.refresh(); return; }
     setErr(r.error || "Could not create account."); setExists(r.code === "exists");
