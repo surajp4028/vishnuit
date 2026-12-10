@@ -139,6 +139,11 @@ export function MediaEditor({
   useEffect(() => {
     let cancelled = false;
     let objectUrl: string | null = null;
+    const ac = new AbortController();
+    setReady(false);
+    setErr("");
+    imgRef.current = null;
+
     const img = new Image();
     img.onload = () => {
       if (cancelled) return;
@@ -152,35 +157,38 @@ export function MediaEditor({
 
     (async () => {
       try {
-        // Same-origin proxy avoids S3 redirect CORS blocking canvas reads.
-        const base = item.url.includes("/api/catalog/img")
-          ? `${item.url}${item.url.includes("?") ? "&" : "?"}proxy=1`
-          : item.url;
-        if (base.includes("proxy=1")) {
-          const res = await fetch(`${base}&me=${Date.now()}`);
-          if (!res.ok) throw new Error("fetch");
+        // Always stream via same-origin proxy when we have a catalog key — S3 signed
+        // redirects have no CORS ACAO, so canvas/crossOrigin loads fail otherwise.
+        const proxySrc = item.key
+          ? `/api/catalog/img?k=${encodeURIComponent(item.key)}&proxy=1&me=${Date.now()}`
+          : item.url.includes("/api/catalog/img")
+            ? `${item.url}${item.url.includes("?") ? "&" : "?"}proxy=1&me=${Date.now()}`
+            : null;
+
+        if (proxySrc) {
+          const res = await fetch(proxySrc, { signal: ac.signal, cache: "no-store" });
+          if (!res.ok) throw new Error(`proxy ${res.status}`);
           const blob = await res.blob();
+          if (cancelled) return;
           objectUrl = URL.createObjectURL(blob);
-          if (cancelled) {
-            URL.revokeObjectURL(objectUrl);
-            return;
-          }
           img.src = objectUrl;
         } else {
           img.crossOrigin = "anonymous";
-          img.src = `${base}${base.includes("?") ? "&" : "?"}me=${Date.now()}`;
+          img.src = `${item.url}${item.url.includes("?") ? "&" : "?"}me=${Date.now()}`;
         }
-      } catch {
-        if (!cancelled) setErr("Could not load image.");
+      } catch (e) {
+        if (cancelled || (e as Error)?.name === "AbortError") return;
+        setErr("Could not load image.");
       }
     })();
 
     return () => {
       cancelled = true;
+      ac.abort();
       imgRef.current = null;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [item.url]);
+  }, [item.key, item.url]);
 
   useEffect(() => {
     if (!ready) return;
