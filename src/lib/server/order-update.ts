@@ -6,6 +6,8 @@ import { sendMail } from "@/lib/server/mail";
 import { siteUrl } from "@/lib/site";
 import { restock } from "@/lib/server/stock";
 import { ORDER_LABEL, ORDER_STATUSES, type StatusLog } from "@/lib/order-status";
+import { getStoreByHandle } from "@/lib/server/catalog";
+import { renderMailTemplate, storeMailVars, templatesForStore } from "@/lib/server/store-mail-templates";
 
 const parse = <T,>(v: unknown, d: T): T => { if (v == null) return d; if (typeof v === "string") { try { return JSON.parse(v) as T; } catch { return d; } } return v as T; };
 const closed = (s: string) => s === "cancelled" || s === "returned";
@@ -63,7 +65,7 @@ export async function setOrderPayStatus(store: { id: number; name: string; handl
 async function mailStatus(store: { name: string; handle: string }, id: number, st: string) {
   const row = await queryOne<{ email: string | null; name: string; order_no: string; tracking: unknown }>("SELECT email, name, order_no, tracking FROM store_orders WHERE id=?", [id]);
   if (!row?.email) return;
-  const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+  const full = await getStoreByHandle(store.handle);
   const t = parse<{ courier?: string; number?: string; url?: string } | null>(row.tracking, null);
   const link = `${siteUrl()}/catalog/@${store.handle}/account`;
   const line = st === "cancelled" ? "Your order has been cancelled. If you paid online, the store will process your refund."
@@ -73,24 +75,54 @@ async function mailStatus(store: { name: string; handle: string }, id: number, s
     : st === "processing" ? "Your order is being prepared."
     : st === "packed" ? "Your order has been packed and will ship soon."
     : `Your order is now <b>${ORDER_LABEL[st]}</b>.`;
+  const shipBit = t?.number
+    ? `<p>Courier: <b>${String(t.courier || "—").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!)}</b> · AWB <b>${String(t.number).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!)}</b>${t.url ? ` · <a href="${String(t.url).replace(/"/g, "&quot;")}">Track package</a>` : ""}</p>`
+    : "";
+  const first = (row.name || "").trim().split(/\s+/)[0] || "there";
+  const vars = {
+    ...storeMailVars(full),
+    customer_name: row.name || "there",
+    customer_first: first,
+    order_no: row.order_no,
+    status_label: ORDER_LABEL[st] || st,
+    track_url: link,
+    courier: t?.courier || "",
+    awb: t?.number || "",
+    tracking_url: t?.url || "",
+    ship_block_html: shipBit,
+    status_line_html: line,
+  };
+  const rendered = renderMailTemplate(templatesForStore(full).order_status, vars);
+  if (!rendered) return;
   await sendMail({
     to: row.email,
-    subject: `${ORDER_LABEL[st]}: order ${row.order_no} — ${store.name}`,
-    text: `Hi ${row.name}, order ${row.order_no} is now ${ORDER_LABEL[st]}.${t?.number ? ` ${t.courier || "Courier"} AWB ${t.number}${t.url ? ` ${t.url}` : ""}.` : ""} Track: ${link}`,
-    html: `<div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:24px auto;border:1px solid #e6e8ef;border-radius:16px;overflow:hidden"><div style="background:#0a0f1f;color:#fff;padding:20px 24px"><div style="font-size:12px;letter-spacing:2px;color:#f5c542">${esc(store.name)}</div><div style="font-size:20px;font-weight:700;margin-top:4px">Order ${esc(row.order_no)} · ${ORDER_LABEL[st]}</div></div><div style="padding:20px 24px;font-size:14px;color:#222"><p>Hi ${esc(row.name)},</p><p>${line}</p>${t?.number ? `<p>Courier: <b>${esc(t.courier || "—")}</b> · AWB <b>${esc(t.number)}</b>${t.url ? ` · <a href="${esc(t.url)}">Track package</a>` : ""}</p>` : ""}<p><a href="${link}" style="background:#0a0f1f;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px">View my order</a></p></div></div>`,
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
   });
 }
 
 async function mailPay(store: { name: string; handle: string }, id: number, payStatus: string) {
   const row = await queryOne<{ email: string | null; name: string; order_no: string }>("SELECT email, name, order_no FROM store_orders WHERE id=?", [id]);
   if (!row?.email) return;
-  const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+  const full = await getStoreByHandle(store.handle);
   const label = PAY_MAIL_LABEL[payStatus] ?? payStatus;
   const link = `${siteUrl()}/catalog/@${store.handle}/account`;
+  const first = (row.name || "").trim().split(/\s+/)[0] || "there";
+  const vars = {
+    ...storeMailVars(full),
+    customer_name: row.name || "there",
+    customer_first: first,
+    order_no: row.order_no,
+    pay_label: label,
+    track_url: link,
+  };
+  const rendered = renderMailTemplate(templatesForStore(full).order_payment, vars);
+  if (!rendered) return;
   await sendMail({
     to: row.email,
-    subject: `${label}: order ${row.order_no} — ${store.name}`,
-    text: `Hi ${row.name}, payment for order ${row.order_no} is now ${label}. Track: ${link}`,
-    html: `<div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:24px auto;border:1px solid #e6e8ef;border-radius:16px;overflow:hidden"><div style="background:#0a0f1f;color:#fff;padding:20px 24px"><div style="font-size:12px;letter-spacing:2px;color:#f5c542">${esc(store.name)}</div><div style="font-size:20px;font-weight:700;margin-top:4px">Order ${esc(row.order_no)} · ${esc(label)}</div></div><div style="padding:20px 24px;font-size:14px;color:#222"><p>Hi ${esc(row.name)},</p><p>Payment status for your order is now <b>${esc(label)}</b>.</p><p><a href="${link}" style="background:#0a0f1f;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px">View my order</a></p></div></div>`,
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
   });
 }

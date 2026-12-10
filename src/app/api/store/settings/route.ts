@@ -5,6 +5,7 @@ import { PAGE_KEYS, effectivePlan, encryptSecret, getCatalogConfig, getStoreForU
 import { cleanGstClasses } from "@/lib/gst-classes";
 import { hydrateAppearance } from "@/lib/store-appearance";
 import { requireStoreApi, str } from "@/lib/server/store-auth";
+import { hydrateMailTemplates } from "@/lib/server/store-mail-templates";
 
 /** Social links must be real https URLs (blocks javascript: and other schemes). */
 const httpsOnly = (u: string) => (/^https:\/\/[^\s/]+\.[^\s]+$/i.test(u) ? u : u && !u.includes(":") && !u.startsWith("/") ? `https://${u.replace(/^\/+/, "")}` : "");
@@ -131,8 +132,8 @@ export async function PATCH(req: Request) {
         return { enabled: g.enabled !== false };
       })(),
       email: (() => {
-        const e = (f.email ?? store.storefront.email ?? {}) as { orderAlerts?: unknown; fromName?: unknown };
-        return { orderAlerts: e.orderAlerts !== false, fromName: str(e.fromName, 120) };
+        const e = (f.email ?? store.storefront.email ?? {}) as { orderAlerts?: unknown; fromName?: unknown; templates?: unknown };
+        return { orderAlerts: e.orderAlerts !== false, fromName: str(e.fromName, 120), templates: hydrateMailTemplates(e.templates) };
       })(),
     };
   }
@@ -178,12 +179,16 @@ export async function PATCH(req: Request) {
     storefront = { ...storefront, googleLogin: { enabled: Boolean((b.googleLogin as { enabled?: unknown }).enabled) } };
   }
 
-  // Settings → Email prefs (platform delivers; seller sets alerts / from name).
+  // Settings → Email prefs + templates (platform delivers; seller edits copy).
   if (b.email && !b.storefront) {
-    const e = b.email as { orderAlerts?: unknown; fromName?: unknown };
+    const e = b.email as { orderAlerts?: unknown; fromName?: unknown; templates?: unknown };
     storefront = {
       ...storefront,
-      email: { orderAlerts: e.orderAlerts !== false, fromName: str(e.fromName, 120) },
+      email: {
+        orderAlerts: e.orderAlerts !== false,
+        fromName: str(e.fromName, 120),
+        templates: hydrateMailTemplates(e.templates ?? store.storefront.email?.templates),
+      },
     };
   }
 

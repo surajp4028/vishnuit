@@ -127,8 +127,12 @@ export type StoreFront = {
   catalog: { trashRetentionDays: number };
   /** Settings → Google login: show Google on store login when platform Google is on. */
   googleLogin: { enabled: boolean };
-  /** Settings → Email: seller prefs (platform delivers mail on Vishnuit). */
-  email: { orderAlerts: boolean; fromName: string };
+  /** Settings → Email: seller prefs + editable templates (platform delivers on Vishnuit). */
+  email: {
+    orderAlerts: boolean;
+    fromName: string;
+    templates?: Record<string, { enabled: boolean; subject: string; html: string; text: string }>;
+  };
 };
 export const emptyFront = (): StoreFront => ({
   banners: [], interval: 5,
@@ -155,7 +159,7 @@ export const emptyFront = (): StoreFront => ({
   appearance: emptyAppearance(),
   catalog: { trashRetentionDays: 30 },
   googleLogin: { enabled: true },
-  email: { orderAlerts: true, fromName: "" },
+  email: { orderAlerts: true, fromName: "", templates: {} },
 });
 export type StorePayments = { cod: boolean; upi: { on: boolean; vpa: string; qr_key: string | null }; razorpay: { on: boolean; key_id: string; secret_enc: string | null } };
 export type Store = {
@@ -208,8 +212,11 @@ export function hydrateFront(f: Partial<StoreFront>): StoreFront {
     },
     googleLogin: { enabled: (f as { googleLogin?: { enabled?: unknown } }).googleLogin?.enabled !== false },
     email: {
-      orderAlerts: (f as { email?: { orderAlerts?: unknown; fromName?: unknown } }).email?.orderAlerts !== false,
+      orderAlerts: (f as { email?: { orderAlerts?: unknown; fromName?: unknown; templates?: unknown } }).email?.orderAlerts !== false,
       fromName: String((f as { email?: { fromName?: unknown } }).email?.fromName ?? "").slice(0, 120),
+      templates: ((f as { email?: { templates?: unknown } }).email?.templates && typeof (f as { email?: { templates?: unknown } }).email?.templates === "object"
+        ? (f as { email: { templates: Record<string, unknown> } }).email.templates
+        : {}) as StoreFront["email"]["templates"],
     },
   };
 }

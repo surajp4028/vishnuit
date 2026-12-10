@@ -149,26 +149,39 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
   // Shiprocket auto-push (if the seller turned it on): COD now; online/UPI orders once they're paid. Skip digital-only.
   if (method === "cod" && !digitalOnly) after(async () => { const r = await queryOne<{ id: number }>("SELECT id FROM store_orders WHERE order_no=?", [orderNo]); if (r) await autoPush(store.id, r.id); });
   after(async () => {
+    const { renderMailTemplate, storeMailVars, templatesForStore } = await import("@/lib/server/store-mail-templates");
     const list = items.map((i) => `<tr><td style="padding:6px 0">${esc(i.name)}${i.variant ? ` (${esc(i.variant)})` : ""} × ${i.qty}</td><td style="text-align:right">₹${(i.price * i.qty).toLocaleString("en-IN")}</td></tr>`).join("");
     const extra = `${quote.discount ? `<tr><td style="padding:6px 0;color:#666">Discount (${esc(quote.coupon)})</td><td style="text-align:right">− ₹${quote.discount.toLocaleString("en-IN")}</td></tr>` : ""}${quote.shipping ? `<tr><td style="padding:6px 0;color:#666">Shipping</td><td style="text-align:right">₹${quote.shipping.toLocaleString("en-IN")}</td></tr>` : ""}${quote.gst && !quote.inclusive ? `<tr><td style="padding:6px 0;color:#666">GST @ ${quote.rate}%</td><td style="text-align:right">₹${quote.gst.toLocaleString("en-IN")}</td></tr>` : ""}`;
-    const table = `<table style="width:100%;border-collapse:collapse">${list}${extra}<tr><td style="padding-top:10px;font-weight:700">Total</td><td style="text-align:right;padding-top:10px;font-weight:700">₹${subtotal.toLocaleString("en-IN")}</td></tr></table>`;
-    const shell = (title: string, body: string) => `<div style="font-family:Inter,Arial,sans-serif;max-width:540px;margin:24px auto;border:1px solid #e6e8ef;border-radius:16px;overflow:hidden"><div style="background:#0a0f1f;color:#fff;padding:20px 24px"><div style="font-size:12px;letter-spacing:2px;color:#f5c542">${esc(store.name)}</div><div style="font-size:20px;font-weight:700;margin-top:4px">${title}</div></div><div style="padding:20px 24px;font-size:14px;color:#222">${body}</div></div>`;
-    const payText = method === "cod" ? "Cash on delivery" : method === "razorpay" ? "Online (Razorpay)" : `UPI — UTR ${esc(utr)}`;
-    // Merchant: new order alert (store email, or the owner's account email).
+    const table = `<table style="width:100%;border-collapse:collapse;margin:12px 0">${list}${extra}<tr><td style="padding-top:10px;font-weight:700">Total</td><td style="text-align:right;padding-top:10px;font-weight:700">₹${subtotal.toLocaleString("en-IN")}</td></tr></table>`;
+    const payText = method === "cod" ? "Cash on delivery" : method === "razorpay" ? "Online (Razorpay)" : `UPI — UTR ${utr}`;
+    const track = `${siteUrl()}/catalog/@${store.handle}/account`;
+    const first = name.trim().split(/\s+/)[0] || "there";
+    const baseVars = {
+      ...storeMailVars(store),
+      customer_name: name,
+      customer_first: first,
+      order_no: orderNo,
+      order_total: `₹${subtotal.toLocaleString("en-IN")}`,
+      pay_method: payText,
+      track_url: track,
+      order_table_html: table,
+      phone,
+      customer_email: email ? ` · ${email}` : "",
+      extra_html: "",
+    };
+    const tpls = templatesForStore(store);
+    // Merchant: new order alert (respect orderAlerts + template).
+    const alertsOn = store.storefront.email?.orderAlerts !== false;
     const owner = store.contact.email || (await query<{ email: string | null }>("SELECT email FROM users WHERE id=?", [store.user_id]))[0]?.email;
-    if (owner) await sendMail({
-      to: owner,
-      subject: `🛍️ New order ${orderNo} — ₹${subtotal.toLocaleString("en-IN")} (${method.toUpperCase()})`,
-      text: `New order ${orderNo} from ${name} (${phone}). Total ₹${subtotal}. Payment: ${method}${utr ? ` UTR ${utr}` : ""}. Open your dashboard: ${siteUrl()}/seller/orders`,
-      html: shell(`New order ${orderNo}`, `<p><b>${esc(name)}</b> · ${esc(phone)}${email ? ` · ${esc(email)}` : ""}<br>${esc(address)}, ${esc(stateName(state))}</p>${table}<p>Payment: <b>${payText}</b>${method === "upi" ? " (please verify)" : ""}</p><p><a href="${siteUrl()}/seller/orders" style="background:#0a0f1f;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px">Open orders</a></p>`),
-    }).catch(() => {});
+    if (alertsOn && owner) {
+      const rendered = renderMailTemplate(tpls.merchant_new_order, baseVars);
+      if (rendered) await sendMail({ to: owner, subject: rendered.subject, text: rendered.text, html: rendered.html }).catch(() => {});
+    }
     // Shopper: confirmation with a link to track the order.
-    if (email) await sendMail({
-      to: email,
-      subject: `Order ${orderNo} received — ${store.name}`,
-      text: `Thanks ${name}! ${store.name} received your order ${orderNo} (₹${subtotal}). Track it: ${siteUrl()}/catalog/@${store.handle}/account`,
-      html: shell("Thank you for your order!", `<p>Hi ${esc(name)}, we've received your order <b>${orderNo}</b>. ${esc(store.name)} will confirm it shortly.</p>${table}<p>Payment: <b>${payText}</b><br>Deliver to: ${esc(address)}, ${esc(stateName(state))}</p><p><a href="${siteUrl()}/catalog/@${store.handle}/account" style="background:#0a0f1f;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px">Track my order</a></p>`),
-    }).catch(() => {});
+    if (email) {
+      const rendered = renderMailTemplate(tpls.order_placed, baseVars);
+      if (rendered) await sendMail({ to: email, subject: rendered.subject, text: rendered.text, html: rendered.html }).catch(() => {});
+    }
   });
 
   return Response.json({ ok: true, orderNo, subtotal, ...(rzp ? { rzp: { keyId: store.payments.razorpay.key_id, orderId: rzp.id, amount: rzp.amount, currency: rzp.currency } } : {}) });
