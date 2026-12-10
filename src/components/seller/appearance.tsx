@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Check, Download, Eye, Heart, LayoutGrid, Link2, Loader2, Menu, Palette,
   Plus, RotateCcw, Search, ShoppingBag, Sparkles, Trash2, Upload, UserRound,
@@ -15,6 +16,8 @@ import {
 
 type Tab = "overview" | "general" | "header" | "menus" | "footer";
 type CatSrc = { name: string; slug: string };
+type PostSrc = { title: string; slug: string };
+type ProdSrc = { name: string; slug: string };
 
 const TABS: { k: Tab; label: string; icon: typeof Palette }[] = [
   { k: "overview", label: "Overview", icon: LayoutGrid },
@@ -61,16 +64,27 @@ function IconGlyph({ name, className = "size-4" }: { name: string; className?: s
 
 /** Seller → Appearance: Ashwa Header/Footer/Menus/General + JSON export/import. */
 export function AppearanceEditor({
-  initial, handle, storeName, logo, categories = [],
+  initial, handle, storeName, logo, categories = [], posts = [], products = [],
 }: {
   initial: StoreAppearance;
   handle: string;
   storeName: string;
   logo: string | null;
   categories?: CatSrc[];
+  /** Published posts for Menus builder (Ashwa posts rail). */
+  posts?: PostSrc[];
+  /** Active products for Menus builder (Ashwa products rail). */
+  products?: ProdSrc[];
 }) {
+  const sp = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const tabFromUrl = (() => {
+    const t = sp.get("tab") as Tab | null;
+    return t && TABS.some((x) => x.k === t) ? t : null;
+  })();
   const [a, setA] = useState<StoreAppearance>(() => hydrateAppearance(initial));
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(tabFromUrl || "overview");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [elTab, setElTab] = useState<"desk" | "phone">("desk");
@@ -79,18 +93,30 @@ export function AppearanceEditor({
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    try {
-      const t = localStorage.getItem("vit-appear-tab") as Tab | null;
-      if (t && TABS.some((x) => x.k === t)) setTab(t);
-    } catch { /* ignore */ }
-  }, []);
-  const pick = (t: Tab) => { setTab(t); try { localStorage.setItem("vit-appear-tab", t); } catch { /* ignore */ } };
+    if (tabFromUrl) setTab(tabFromUrl);
+  }, [tabFromUrl]);
+
+  const pick = (t: Tab) => {
+    setTab(t);
+    try { localStorage.setItem("vit-appear-tab", t); } catch { /* ignore */ }
+    const q = new URLSearchParams(sp.toString());
+    q.set("tab", t);
+    router.replace(`${pathname}?${q.toString()}`, { scroll: false });
+  };
 
   const currentMenu = a.menus.find((m) => m.id === menuId) || a.menus[0];
   const pageSources = useMemo(() => appearancePageSources(), []);
   const catSources = useMemo(
     () => categories.map((c) => ({ type: "category", label: c.name, url: `/shop?c=${encodeURIComponent(c.slug)}`, ref: `cat:${c.slug}` })),
     [categories],
+  );
+  const postSources = useMemo(
+    () => posts.slice(0, 40).map((p) => ({ type: "custom", label: p.title, url: `/news/${encodeURIComponent(p.slug)}`, ref: `post:${p.slug}` })),
+    [posts],
+  );
+  const prodSources = useMemo(
+    () => products.slice(0, 40).map((p) => ({ type: "custom", label: p.name, url: `/p/${encodeURIComponent(p.slug)}`, ref: `prod:${p.slug}` })),
+    [products],
   );
 
   const setHeader = (x: Partial<StoreAppearance["header"]>) =>
@@ -422,15 +448,52 @@ export function AppearanceEditor({
                   <button type="button" onClick={() => deleteMenu(currentMenu.id)} className={cn(btnLight, "!px-3 !py-2 text-[12px] text-red-600")}><Trash2 className="size-3.5" /> Delete</button>
                 )}
               </div>
-              <Section icon={Menu} title={currentMenu?.name || "Menu"} sub="Add pages, categories or custom links.">
+              <Section icon={Menu} title={currentMenu?.name || "Menu"} sub="Add pages, categories, news posts or custom links.">
+                <p className="text-[11px] font-bold tracking-wide text-muted uppercase">Pages</p>
                 <div className="flex flex-wrap gap-1.5">
-                  {[...pageSources, ...catSources.slice(0, 12)].map((s) => (
+                  {pageSources.map((s) => (
                     <button key={s.ref} type="button" onClick={() => setMenuItems([...(currentMenu?.items || []), newMenuItem({ type: s.type, label: s.label, url: s.url, ref: s.ref })])} className="rounded-full border border-border px-2.5 py-1 text-[11px] font-semibold hover:border-foreground/40">
                       + {s.label}
                     </button>
                   ))}
                   <button type="button" onClick={() => setMenuItems([...(currentMenu?.items || []), newMenuItem({ label: "Custom", url: "/" })])} className="rounded-full border border-dashed border-border px-2.5 py-1 text-[11px] font-semibold">+ Custom</button>
                 </div>
+                {catSources.length > 0 && (
+                  <>
+                    <p className="pt-1 text-[11px] font-bold tracking-wide text-muted uppercase">Categories</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {catSources.slice(0, 20).map((s) => (
+                        <button key={s.ref} type="button" onClick={() => setMenuItems([...(currentMenu?.items || []), newMenuItem({ type: s.type, label: s.label, url: s.url, ref: s.ref })])} className="rounded-full border border-border px-2.5 py-1 text-[11px] font-semibold hover:border-foreground/40">
+                          + {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {prodSources.length > 0 && (
+                  <>
+                    <p className="pt-1 text-[11px] font-bold tracking-wide text-muted uppercase">Products</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {prodSources.map((s) => (
+                        <button key={s.ref} type="button" onClick={() => setMenuItems([...(currentMenu?.items || []), newMenuItem({ type: s.type, label: s.label, url: s.url, ref: s.ref })])} className="rounded-full border border-border px-2.5 py-1 text-[11px] font-semibold hover:border-foreground/40">
+                          + {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {postSources.length > 0 && (
+                  <>
+                    <p className="pt-1 text-[11px] font-bold tracking-wide text-muted uppercase">Blog &amp; News</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {postSources.map((s) => (
+                        <button key={s.ref} type="button" onClick={() => setMenuItems([...(currentMenu?.items || []), newMenuItem({ type: s.type, label: s.label, url: s.url, ref: s.ref })])} className="rounded-full border border-border px-2.5 py-1 text-[11px] font-semibold hover:border-foreground/40">
+                          + {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
                 <ul className="divide-y divide-border rounded-xl border border-border">
                   {(currentMenu?.items || []).map((it, i) => (
                     <li key={it.id} className="flex flex-wrap items-center gap-2 p-2.5">

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
-  Archive, BarChart3, CreditCard, TicketPercent, ExternalLink, FileText, Globe, Home, Images,
+  Archive, BarChart3, ChevronDown, CreditCard, TicketPercent, ExternalLink, FileText, Globe, Home, Images,
   LayoutGrid, LogOut, MapPinned, MessageSquareQuote, MoreHorizontal, Package, Palette, Paintbrush,
   Settings, ShoppingBag, Tags, Truck, UserRound, Users, X,
 } from "lucide-react";
@@ -12,8 +12,21 @@ import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 type BadgeKind = "orders" | "reviews" | "new";
-type NavItem = { href: string; label: string; icon: typeof Home; badge?: BadgeKind };
-type NavGroup = { title: string; items: NavItem[] };
+type NavLeaf = { href: string; label: string; icon: typeof Home; badge?: BadgeKind };
+type NavBranch = { label: string; icon: typeof Home; badge?: BadgeKind; children: { href: string; label: string }[] };
+type NavEntry = NavLeaf | NavBranch;
+type NavGroup = { title: string; items: NavEntry[] };
+
+const isBranch = (n: NavEntry): n is NavBranch => "children" in n && Array.isArray(n.children);
+
+/** Ashwa Appearance dropdown children. */
+const APPEAR_CHILDREN = [
+  { href: "/seller/appearance?tab=overview", label: "Overview" },
+  { href: "/seller/appearance?tab=general", label: "General" },
+  { href: "/seller/appearance?tab=header", label: "Header" },
+  { href: "/seller/appearance?tab=footer", label: "Footer" },
+  { href: "/seller/appearance?tab=menus", label: "Menus" },
+];
 
 /** Ashwa-matching grouped seller nav. */
 const NAV_GROUPS: NavGroup[] = [
@@ -42,7 +55,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: "Store",
     items: [
       { href: "/seller/storefront", label: "Storefront", icon: Palette },
-      { href: "/seller/appearance", label: "Appearance", icon: Paintbrush, badge: "new" },
+      { label: "Appearance", icon: Paintbrush, badge: "new", children: APPEAR_CHILDREN },
       { href: "/seller/posts", label: "Blog & News", icon: FileText, badge: "new" },
       { href: "/seller/post-categories", label: "Blog categories", icon: LayoutGrid },
       { href: "/seller/media", label: "Media", icon: Images },
@@ -61,7 +74,9 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const FLAT_NAV = NAV_GROUPS.flatMap((g) => g.items);
+const FLAT_NAV: NavLeaf[] = NAV_GROUPS.flatMap((g) =>
+  g.items.flatMap((n) => (isBranch(n) ? n.children.map((c) => ({ href: c.href, label: c.label, icon: n.icon, badge: n.badge })) : [n])),
+);
 const BOTTOM = ["/seller", "/seller/products", "/seller/orders", "/seller/sales"];
 
 type Props = {
@@ -97,18 +112,27 @@ function useNavActive() {
   const sp = useSearchParams();
   return (h: string) => {
     if (h === "/seller") return path === "/seller";
+    if (h.startsWith("/seller/appearance")) {
+      if (path !== "/seller/appearance") return false;
+      const want = new URL(h, "http://x").searchParams.get("tab") || "overview";
+      const have = sp.get("tab") || "overview";
+      return want === have;
+    }
     if (h === "/seller/settings?tab=delivery") return path === "/seller/settings" && sp.get("tab") === "delivery";
     if (h === "/seller/settings") return path === "/seller/settings" && sp.get("tab") !== "delivery";
     if (h.startsWith("/account")) return Boolean(path?.startsWith("/account"));
-    return Boolean(path?.startsWith(h));
+    return Boolean(path?.startsWith(h.split("?")[0]));
   };
 }
 
 function ShellInner({ store, user, newOrders, pendingReviews = 0, children }: Props) {
   const path = usePathname();
   const isOn = useNavActive();
+  const appearOpen = path?.startsWith("/seller/appearance");
   const [more, setMore] = useState(false);
+  const [appearAcc, setAppearAcc] = useState(!!appearOpen);
   useEffect(() => setMore(false), [path]);
+  useEffect(() => { if (appearOpen) setAppearAcc(true); }, [appearOpen]);
   const storeUrl = store.domain ? `https://${store.domain}` : `/catalog/@${store.handle}`;
   async function logout() {
     await fetch("/api/account/logout", { method: "POST" });
@@ -140,6 +164,30 @@ function ShellInner({ store, user, newOrders, pendingReviews = 0, children }: Pr
             <div key={g.title} className="mb-3">
               <p className="px-3 pt-2 pb-1.5 text-[10px] font-bold tracking-[2px] text-muted/70 uppercase">{g.title}</p>
               {g.items.map((n) => {
+                if (isBranch(n)) {
+                  const open = appearAcc || appearOpen;
+                  return (
+                    <div key={n.label} className="mb-0.5">
+                      <button type="button" onClick={() => setAppearAcc((v) => !v)} className={cn("flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition", open ? "bg-foreground/5 text-foreground" : "text-muted hover:bg-foreground/5 hover:text-foreground")}>
+                        <n.icon className="size-4" /><span className="flex-1 text-left">{n.label}</span>
+                        <Badge kind={n.badge} active={false} orders={newOrders} reviews={pendingReviews} />
+                        <ChevronDown className={cn("size-3.5 transition", open && "rotate-180")} />
+                      </button>
+                      {open && (
+                        <div className="mt-0.5 space-y-0.5 pl-3">
+                          {n.children.map((ch) => {
+                            const on = isOn(ch.href);
+                            return (
+                              <Link key={ch.href} href={ch.href} className={cn("flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition", on ? "bg-accent text-white shadow-md shadow-accent/25" : "text-muted hover:bg-foreground/5 hover:text-foreground")}>
+                                <span className="flex-1">{ch.label}</span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
                 const on = isOn(n.href);
                 return (
                   <Link key={n.href} href={n.href} className={cn("flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition", on ? "bg-accent text-white shadow-md shadow-accent/25" : "text-muted hover:bg-foreground/5 hover:text-foreground")}>

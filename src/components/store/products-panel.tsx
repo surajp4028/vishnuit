@@ -46,6 +46,10 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
   const [attrs, setAttrs] = useState<Attr[]>(initialAttrs);
   const [xlsxBusy, setXlsxBusy] = useState(false);
   const xlsxRef = useRef<HTMLInputElement>(null);
+  const [sel, setSel] = useState<number[]>([]);
+  const [bulkAction, setBulkAction] = useState("");
+  const [bulkCat, setBulkCat] = useState<number | "">("");
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   async function exportXlsx() {
     setXlsxBusy(true);
@@ -99,10 +103,44 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
   }, [products, q, cat, show, sort]);
   const full = limit != null && products.length >= limit;
   const view = (p: P) => `/catalog/@${handle}/p/${p.slug}`;
+  const allSelected = list.length > 0 && list.every((p) => sel.includes(p.id));
+  const toggleSel = (id: number) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const toggleAll = () => setSel(allSelected ? sel.filter((id) => !list.some((p) => p.id === id)) : [...new Set([...sel, ...list.map((p) => p.id)])]);
 
   async function quick(p: P, patch: Partial<P>) {
     setProducts(products.map((x) => (x.id === p.id ? { ...x, ...patch } : x)));
     await api(`/api/store/products/${p.id}`, "PATCH", { quick: true, ...patch });
+  }
+
+  async function applyBulk() {
+    if (!sel.length || !bulkAction) return;
+    setBulkBusy(true);
+    const r = await api<{ ok?: boolean; error?: string; deleted?: number }>("/api/store/products/bulk", "POST", {
+      action: bulkAction,
+      ids: sel,
+      ...(bulkAction === "category" ? { category_id: bulkCat === "" ? null : bulkCat } : {}),
+    });
+    setBulkBusy(false);
+    if (!r.ok) { alert(r.data.error || "Bulk action failed"); return; }
+    // Optimistic local update — reload on force_delete for accuracy.
+    if (bulkAction === "force_delete") {
+      window.location.reload();
+      return;
+    }
+    setProducts(products.map((p) => {
+      if (!sel.includes(p.id)) return p;
+      if (bulkAction === "status_active") return { ...p, status: "active" as const };
+      if (bulkAction === "status_draft") return { ...p, status: "draft" as const };
+      if (bulkAction === "feature_on") return { ...p, featured: true };
+      if (bulkAction === "feature_off") return { ...p, featured: false };
+      if (bulkAction === "category") return { ...p, category_id: bulkCat === "" ? null : Number(bulkCat) };
+      if (bulkAction === "trash" || bulkAction === "archive") return { ...p, status: "archived" as const, featured: false };
+      if (bulkAction === "restore") return { ...p, status: "draft" as const };
+      return p;
+    }));
+    setSel([]);
+    setBulkAction("");
+    setBulkCat("");
   }
   const onSaved = (p: P) => {
     setProducts(products.some((x) => x.id === p.id) ? products.map((x) => (x.id === p.id ? p : x)) : [p, ...products]);
@@ -163,12 +201,43 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
       </div>
       <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
         {([["all", "All"], ["active", "Live"], ["draft", "Draft"], ["archived", "Archived"], ["low", "Low stock"], ["out", "Out of stock"]] as const).map(([k, l]) => (
-          <button key={k} onClick={() => setShow(k)} className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] font-semibold", show === k ? "border-foreground bg-foreground text-background" : "border-border bg-card text-muted")}>
+          <button key={k} onClick={() => { setShow(k); setSel([]); }} className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] font-semibold", show === k ? "border-foreground bg-foreground text-background" : "border-border bg-card text-muted")}>
             {(k === "low" || k === "out") && counts[k] > 0 && <AlertTriangle className={cn("size-3.5", show === k ? "" : k === "out" ? "text-red-500" : "text-amber-500")} />}
             {l} <span className={show === k ? "opacity-70" : "opacity-60"}>{counts[k]}</span>
           </button>
         ))}
       </div>
+
+      {sel.length > 0 && (
+        <div className={cn(card, "mt-3 space-y-3 p-3 sm:p-3.5")}>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
+            <p className="text-sm font-semibold">{sel.length} selected</p>
+            <select value={bulkAction} onChange={(e) => setBulkAction(e.target.value)} className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm outline-none sm:max-w-[15rem] sm:flex-none">
+              <option value="">Bulk actions</option>
+              <option value="status_active">Set to Live</option>
+              <option value="status_draft">Set to Draft</option>
+              <option value="feature_on">Feature on home</option>
+              <option value="feature_off">Remove from home</option>
+              <option value="category">Set category…</option>
+              <option value="trash">Move to Archived</option>
+              <option value="restore">Restore as Draft</option>
+              <option value="force_delete">Delete permanently</option>
+            </select>
+            <button type="button" disabled={bulkBusy || !bulkAction} onClick={applyBulk} className={cn(btnDark, "h-10 px-4 text-sm")}>{bulkBusy ? <Loader2 className="size-4 animate-spin" /> : "Apply"}</button>
+            <button type="button" onClick={() => { setSel([]); setBulkAction(""); setBulkCat(""); }} className={cn(btnLight, "h-10 px-4 text-sm")}>Clear</button>
+          </div>
+          {bulkAction === "category" && (
+            <div className="rounded-xl border border-border bg-background p-3">
+              <p className="mb-2 text-[12px] font-semibold text-muted">Replace category with:</p>
+              <select value={bulkCat === "" ? "" : String(bulkCat)} onChange={(e) => setBulkCat(e.target.value === "" ? "" : Number(e.target.value))} className={cn(input, "max-w-sm")}>
+                <option value="">No category</option>
+                {Object.entries(catName).map(([id, l]) => <option key={id} value={id}>{l}</option>)}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+
       {limit != null && (
         <div className="mt-3">
           <div className="flex justify-between text-xs font-semibold text-muted"><span>{products.length} of {limit} products used</span>{full && <span className="text-amber-600">Limit reached — upgrade to add more</span>}</div>
@@ -188,12 +257,16 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
           {/* desktop table */}
           <div className={cn(card, "mt-5 hidden overflow-hidden md:block")}>
             <table className="w-full text-sm">
-              <thead><tr className="border-b border-border bg-foreground/[.02] text-left text-[11px] font-bold tracking-wider text-muted uppercase"><th className="px-4 py-3">Product</th><th className="px-3 py-3">Price</th><th className="px-3 py-3">Stock</th><th className="px-3 py-3">Status</th><th className="px-3 py-3 text-center">Home</th><th className="px-3 py-3" /></tr></thead>
+              <thead><tr className="border-b border-border bg-foreground/[.02] text-left text-[11px] font-bold tracking-wider text-muted uppercase"><th className="w-12 px-3 py-3"><input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all" className="size-4 rounded border-border accent-foreground" /></th><th className="px-4 py-3">Product</th><th className="px-3 py-3">Price</th><th className="px-3 py-3">Stock</th><th className="px-3 py-3">Status</th><th className="px-3 py-3 text-center">Home</th><th className="px-3 py-3" /></tr></thead>
               <tbody>
                 {list.map((p) => {
                   const s = stockInfo(p);
+                  const on = sel.includes(p.id);
                   return (
                     <tr key={p.id} className="border-b border-border last:border-0 hover:bg-foreground/[.015]">
+                      <td className="px-3 py-3">
+                        <input type="checkbox" checked={on} onChange={() => toggleSel(p.id)} aria-label={`Select ${p.name}`} className="size-4 rounded border-border accent-foreground" />
+                      </td>
                       <td className="px-4 py-3">
                         <button onClick={() => setEdit(p)} className="flex min-w-0 items-center gap-3 text-left">
                           <span className="size-14 shrink-0 overflow-hidden rounded-xl bg-foreground/5">
@@ -221,9 +294,11 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
           <div className="mt-4 space-y-3 md:hidden">
             {list.map((p) => {
               const s = stockInfo(p);
+              const on = sel.includes(p.id);
               return (
                 <div key={p.id} className={cn(card, "min-w-0 p-3")}>
                   <div className="flex min-w-0 gap-3">
+                    <input type="checkbox" checked={on} onChange={() => toggleSel(p.id)} aria-label={`Select ${p.name}`} className="mt-1 size-4 shrink-0 rounded border-border accent-foreground" />
                     <button onClick={() => setEdit(p)} className="size-20 shrink-0 overflow-hidden rounded-2xl bg-foreground/5">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       {p.images[0] && <img src={imgUrl(p.images[0])!} alt="" className="size-full object-cover" />}
