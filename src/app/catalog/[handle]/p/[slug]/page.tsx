@@ -25,20 +25,22 @@ async function load(handle: string, slug: string) {
 }
 
 /**
- * "You may also like": the seller's picks first (in their order). If they picked fewer than 4,
- * 4 more are added automatically — same category first, then the rest of the store.
+ * "You may also like": the seller's picks first (in their order). If they picked fewer than 8,
+ * more are filled automatically — same category first, then the rest of the store — so the
+ * horizontal carousel has enough cards to scroll.
  */
-async function relatedFor(storeId: number, p: Product) {
+async function relatedFor(storeId: number, p: Product, want = 8) {
   const picked = p.related.length
     ? (await query<Record<string, unknown>>(`SELECT * FROM store_products WHERE store_id=? AND status='active' AND id IN (${p.related.map(() => "?").join(",")})`, [storeId, ...p.related])).map(hydrateProduct)
     : [];
   const out = p.related.map((id) => picked.find((x) => x.id === id)).filter((x): x is Product => !!x && x.id !== p.id);
-  if (out.length >= 4) return out;
+  if (out.length >= want) return out.slice(0, Math.max(want, out.length));
   const seen = new Set([p.id, ...out.map((x) => x.id)]);
   const fill: Product[] = [];
-  const take = (list: Product[]) => { for (const x of list) if (fill.length < 4 && !seen.has(x.id)) { fill.push(x); seen.add(x.id); } };
-  if (p.category_id) take(await getStoreProducts(storeId, { activeOnly: true, categoryId: p.category_id, limit: 20 }));
-  if (fill.length < 4) take(await getStoreProducts(storeId, { activeOnly: true, limit: 30 }));
+  const need = () => want - out.length - fill.length;
+  const take = (list: Product[]) => { for (const x of list) if (need() > 0 && !seen.has(x.id)) { fill.push(x); seen.add(x.id); } };
+  if (p.category_id) take(await getStoreProducts(storeId, { activeOnly: true, categoryId: p.category_id, limit: 24 }));
+  if (need() > 0) take(await getStoreProducts(storeId, { activeOnly: true, limit: 40 }));
   return [...out, ...fill];
 }
 
