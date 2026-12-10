@@ -4,12 +4,13 @@ import { ProductsPanel, type C, type P } from "@/components/store/products-panel
 import type { Attr } from "@/components/seller/attributes";
 import { OrdersPanel, type O, type SrInfo } from "@/components/store/orders-panel";
 import { SettingsPanel, type S } from "@/components/store/settings-panel";
+import type { GstClass } from "@/lib/gst-classes";
 import { cn } from "@/lib/utils";
 
-export function ProductsPage({ products, categories, limit, handle, attributes }: { products: P[]; categories: C[]; limit: number | null; handle: string; attributes: Attr[] }) {
+export function ProductsPage({ products, categories, limit, handle, attributes, gstClasses = [] }: { products: P[]; categories: C[]; limit: number | null; handle: string; attributes: Attr[]; gstClasses?: GstClass[] }) {
   const [p, setP] = useState(products);
   const [c, setC] = useState(categories);
-  return <ProductsPanel products={p} setProducts={setP} categories={c} setCategories={setC} limit={limit} handle={handle} attributes={attributes} />;
+  return <ProductsPanel products={p} setProducts={setP} categories={c} setCategories={setC} limit={limit} handle={handle} attributes={attributes} gstClasses={gstClasses} />;
 }
 
 export function OrdersPage({ orders, openId, shiprocket }: { orders: O[]; openId?: number; shiprocket?: SrInfo | null }) {

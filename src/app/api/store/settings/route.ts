@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { isCatalogKey } from "@/lib/server/s3";
 import { exec } from "@/lib/server/db";
 import { PAGE_KEYS, effectivePlan, encryptSecret, getCatalogConfig, getStoreForUser, storeForOwner, hydrateShipping, type StorePages, type StorePayments, type StoreTax, type StoreTestimonials, type StoreFront, HIGHLIGHT_ICONS, type HighlightIcon, hydrateReviewSettings } from "@/lib/server/catalog";
+import { cleanGstClasses } from "@/lib/gst-classes";
 import { hydrateAppearance } from "@/lib/store-appearance";
 import { requireStoreApi, str } from "@/lib/server/store-auth";
 
@@ -65,7 +66,15 @@ export async function PATCH(req: Request) {
     if (gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) return Response.json({ error: "GSTIN looks wrong — 15 characters like 07ABCDE1234F1Z5." }, { status: 422 });
     const rate = Number(t.rate);
     if (![0, 3, 5, 12, 18, 28].includes(rate)) return Response.json({ error: "Choose a GST rate: 0, 3, 5, 12, 18 or 28%." }, { status: 422 });
-    tax = { gstin, legalName: str(t.legalName, 120), rate, inclusive: t.inclusive !== false, hsn: str(t.hsn, 12), invoicePrefix: (str(t.invoicePrefix, 8).toUpperCase().replace(/[^A-Z0-9]/g, "") || "INV") };
+    tax = {
+      gstin,
+      legalName: str(t.legalName, 120),
+      rate,
+      inclusive: t.inclusive !== false,
+      hsn: str(t.hsn, 12),
+      invoicePrefix: (str(t.invoicePrefix, 8).toUpperCase().replace(/[^A-Z0-9]/g, "") || "INV"),
+      classes: cleanGstClasses(t.classes),
+    };
   }
 
   let testimonials: StoreTestimonials = store.testimonials;

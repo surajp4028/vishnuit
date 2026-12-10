@@ -12,7 +12,7 @@ export default async function SellerProducts() {
   return (
     <div>
       <h1 className="mb-5 font-display text-2xl font-extrabold tracking-tight md:text-3xl">Products</h1>
-      <ProductsPage products={JSON.parse(JSON.stringify(products))} categories={JSON.parse(JSON.stringify(categories))} limit={cfg.plans[effectivePlan(store)].limit} handle={store.handle} attributes={attributes} />
+      <ProductsPage products={JSON.parse(JSON.stringify(products))} categories={JSON.parse(JSON.stringify(categories))} limit={cfg.plans[effectivePlan(store)].limit} handle={store.handle} attributes={attributes} gstClasses={JSON.parse(JSON.stringify(store.tax.classes ?? []))} />
     </div>
   );
 }

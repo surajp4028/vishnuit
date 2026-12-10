@@ -79,8 +79,9 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
     }
   }
   const cat = b.category_id ? Number(b.category_id) : null;
-  // GST slab for this product (empty = use the store's default rate).
-  const gstIn = b.gst_rate === "" || b.gst_rate == null ? null : Number(b.gst_rate);
+  // GST: class id (preferred) or fixed slab; empty = store default rate.
+  const gstClass = str(b.gst_class, 40).replace(/[^\w-]/g, "") || null;
+  const gstIn = gstClass ? null : (b.gst_rate === "" || b.gst_rate == null ? null : Number(b.gst_rate));
   if (gstIn != null && ![0, 3, 5, 12, 18, 28].includes(gstIn)) return { error: "Choose a GST rate: 0, 3, 5, 12, 18 or 28%." } as const;
   const hsn = str(b.hsn, 12).replace(/\D/g, "") || null;
   // Shipping weight & box (all optional; empty = the store's Shiprocket default).
@@ -102,7 +103,7 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
       images, options, variants,
       status: b.status === "draft" ? "draft" : "active",
       featured: b.featured ? 1 : 0,
-      gst_rate: gstIn, hsn, ship_box,
+      gst_rate: gstIn, gst_class: gstClass, hsn, ship_box,
       video: isCatalogKey(b.video, storeCode, "video") ? (b.video as string) : null,
       related: [...new Set((Array.isArray(b.related) ? b.related : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 12),
       low_stock: product_type === "affiliate" || product_type === "digital" ? null : (b.low_stock === "" || b.low_stock == null ? null : Math.min(9999, Math.max(0, Math.floor(Number(b.low_stock) || 0)))),

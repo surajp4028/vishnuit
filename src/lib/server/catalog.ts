@@ -9,7 +9,8 @@ import {
   type ShipDest, type ShippingRules,
 } from "@/lib/shipping-zones";
 import { emptyAppearance, hydrateAppearance, type StoreAppearance } from "@/lib/store-appearance";
-export type { StoreAppearance };
+import { cleanGstClasses, type GstClass } from "@/lib/gst-classes";
+export type { StoreAppearance, GstClass };
 
 /* ---------------- plans (admin can edit prices/limits in Admin → Catalog Stores) ---------------- */
 export type PlanKey = "free" | "starter" | "growth" | "premium";
@@ -55,8 +56,12 @@ export const getCatalogConfig = cache(async (): Promise<CatalogConfig> => {
 export type StoreContact = { phone?: string; whatsapp?: string; email?: string; address?: string; instagram?: string; facebook?: string; youtube?: string; pinterest?: string; x?: string };
 export type StorePage = { on: boolean; content: string };
 export type StorePages = { privacy: StorePage; terms: StorePage; refund: StorePage; shipping: StorePage };
-export type StoreTax = { gstin: string; legalName: string; rate: number; inclusive: boolean; hsn: string; invoicePrefix: string };
-export const emptyTax = (): StoreTax => ({ gstin: "", legalName: "", rate: 0, inclusive: true, hsn: "", invoicePrefix: "INV" });
+export type StoreTax = {
+  gstin: string; legalName: string; rate: number; inclusive: boolean; hsn: string; invoicePrefix: string;
+  /** Named GST slabs — assign products to a class; change % once and all follow. */
+  classes: GstClass[];
+};
+export const emptyTax = (): StoreTax => ({ gstin: "", legalName: "", rate: 0, inclusive: true, hsn: "", invoicePrefix: "INV", classes: [] });
 export type Testimonial = { id: string; name: string; place: string; text: string; rating: number; on: boolean };
 export type StoreTestimonials = { on: boolean; items: Testimonial[] };
 export const emptyTestimonials = (): StoreTestimonials => ({ on: false, items: [] });
@@ -259,7 +264,11 @@ export function hydrateStore(r: Record<string, unknown>): Store {
     domain: r.domain ? String(r.domain) : null, domain_ok: Boolean(Number(r.domain_ok)),
     size_chart_key: r.size_chart_key ? String(r.size_chart_key) : null,
     contact: json<StoreContact>(r.contact, {}),
-    tax: { ...emptyTax(), ...json<Partial<StoreTax>>(r.tax, {}) },
+    tax: (() => {
+      const t = { ...emptyTax(), ...json<Partial<StoreTax>>(r.tax, {}) };
+      t.classes = cleanGstClasses(t.classes);
+      return t;
+    })(),
     testimonials: { ...emptyTestimonials(), ...json<Partial<StoreTestimonials>>(r.testimonials, {}) },
     storefront: hydrateFront(json<Partial<StoreFront>>(r.storefront, {})),
     pages,
@@ -288,7 +297,9 @@ export function hydrateProduct(r: Record<string, unknown>): Product {
     stock: r.stock == null ? null : Number(r.stock),
     images: json<string[]>(r.images, []), options, variants,
     featured: Boolean(Number(r.featured)), created_at: String(r.created_at),
-    gst_rate: r.gst_rate == null ? null : Number(r.gst_rate), hsn: r.hsn == null ? null : String(r.hsn), ship_box: r.ship_box == null ? null : (typeof r.ship_box === "string" ? JSON.parse(r.ship_box) : r.ship_box) as Product["ship_box"], low_stock: r.low_stock == null ? null : Number(r.low_stock),
+    gst_rate: r.gst_rate == null ? null : Number(r.gst_rate),
+    gst_class: r.gst_class == null || r.gst_class === "" ? null : String(r.gst_class).slice(0, 40),
+    hsn: r.hsn == null ? null : String(r.hsn), ship_box: r.ship_box == null ? null : (typeof r.ship_box === "string" ? JSON.parse(r.ship_box) : r.ship_box) as Product["ship_box"], low_stock: r.low_stock == null ? null : Number(r.low_stock),
     related: json<unknown[]>(r.related, []).map(Number).filter((n) => Number.isInteger(n) && n > 0),
     video: r.video ? String(r.video) : null,
     product_type,

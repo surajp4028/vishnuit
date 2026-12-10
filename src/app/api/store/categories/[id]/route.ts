@@ -1,21 +1,29 @@
 import { revalidatePath } from "next/cache";
 import { exec, query, queryOne } from "@/lib/server/db";
+import { slugify } from "@/lib/server/catalog";
 import { requireStoreApi, str } from "@/lib/server/store-auth";
 
 const list = (storeId: number) => query("SELECT * FROM store_categories WHERE store_id=? ORDER BY sort, name", [storeId]);
 
-/** Rename and/or move a category (parent_id: number = make it a sub-category, null = top-level). */
+/** Rename, change slug, and/or move a category (parent_id: number = sub-category, null = top-level). */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const a = await requireStoreApi();
   if (a instanceof Response) return a;
   const id = Number((await params).id);
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const cur = await queryOne<{ id: number }>("SELECT id FROM store_categories WHERE id=? AND store_id=?", [id, a.store.id]);
+  const cur = await queryOne<{ id: number; name: string; slug: string }>("SELECT id, name, slug FROM store_categories WHERE id=? AND store_id=?", [id, a.store.id]);
   if (!cur) return Response.json({ error: "Category not found." }, { status: 404 });
   if (b.name !== undefined) {
     const name = str(b.name, 80);
     if (name.length < 2) return Response.json({ error: "Enter a category name." }, { status: 422 });
     await exec("UPDATE store_categories SET name=? WHERE id=?", [name, id]);
+  }
+  if (b.slug !== undefined) {
+    let slug = slugify(str(b.slug, 100) || (typeof b.name === "string" ? b.name : cur.name));
+    if (!slug) return Response.json({ error: "Enter a slug (URL path)." }, { status: 422 });
+    const clash = await queryOne<{ id: number }>("SELECT id FROM store_categories WHERE store_id=? AND slug=? AND id<>? LIMIT 1", [a.store.id, slug, id]);
+    if (clash) slug = `${slug}-${Date.now().toString(36).slice(-4)}`;
+    await exec("UPDATE store_categories SET slug=? WHERE id=?", [slug, id]);
   }
   if (b.parent_id !== undefined) {
     const pid = b.parent_id ? Number(b.parent_id) : null;

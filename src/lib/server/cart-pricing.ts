@@ -1,11 +1,13 @@
 import "server-only";
 import { query } from "./db";
 import { hydrateProduct, type Store } from "./catalog";
+import { resolveGstRate } from "@/lib/gst-classes";
+import { ensureGstClassColumn } from "./ensure-gst-class";
 
 type RawLine = { id?: unknown; variant?: unknown; qty?: unknown };
 export type PricedItem = {
   id: number; name: string; variant: string | null; price: number; qty: number; image: string | null;
-  gst_rate: number | null; hsn: string | null; category_id?: number | null; on_sale?: boolean;
+  gst_rate: number | null; gst_class?: string | null; hsn: string | null; category_id?: number | null; on_sale?: boolean;
   product_type?: string; digital_files?: { name: string; key: string; bytes?: number | null }[];
 };
 
@@ -14,7 +16,8 @@ export type PricedItem = {
  * merges duplicates, checks the product is live, the option exists and stock is enough.
  * Shared by checkout's live quote and by order placement so both always agree.
  */
-export async function priceCart(store: Pick<Store, "id">, raw: unknown): Promise<{ items: PricedItem[]; itemsTotal: number } | { error: string; status: number }> {
+export async function priceCart(store: Pick<Store, "id" | "tax">, raw: unknown): Promise<{ items: PricedItem[]; itemsTotal: number } | { error: string; status: number }> {
+  await ensureGstClassColumn();
   const merged = new Map<string, { id: number; variant: string | null; qty: number }>();
   for (const l of Array.isArray(raw) ? (raw as RawLine[]) : []) {
     const id = Number(l?.id);
@@ -28,6 +31,7 @@ export async function priceCart(store: Pick<Store, "id">, raw: unknown): Promise
   if (!lines.length) return { error: "Your cart is empty.", status: 422 };
   const ids = [...new Set(lines.map((l) => l.id))];
   const rows = (await query<Record<string, unknown>>(`SELECT * FROM store_products WHERE store_id=? AND status='active' AND id IN (${ids.map(() => "?").join(",")})`, [store.id, ...ids])).map(hydrateProduct);
+  const tax = store.tax ?? { rate: 0, classes: [] };
 
   const items: PricedItem[] = [];
   for (const l of lines) {
@@ -38,11 +42,13 @@ export async function priceCart(store: Pick<Store, "id">, raw: unknown): Promise
     let stock = p.stock;
     let label = p.name;
     if (p.product_type === "affiliate") return { error: `${p.name} is bought on an external site — remove it from your bag.`, status: 422 };
+    const stampRate = (unit: number) =>
+      resolveGstRate(tax, { gst_rate: p.gst_rate, gst_class: p.gst_class, price: unit });
     if (p.product_type === "digital") {
       // Digital downloads: qty always 1; no variants.
       items.push({
         id: p.id, name: p.name, variant: null, price, qty: 1, image: p.images[0] ?? null,
-        gst_rate: p.gst_rate, hsn: p.hsn, category_id: p.category_id,
+        gst_rate: stampRate(price), gst_class: p.gst_class, hsn: p.hsn, category_id: p.category_id,
         on_sale: p.compare_price != null && p.compare_price > price,
         product_type: "digital", digital_files: p.digital_files,
       });
@@ -62,7 +68,8 @@ export async function priceCart(store: Pick<Store, "id">, raw: unknown): Promise
       price,
       qty: l.qty,
       image: p.images[0] ?? null, // snapshot for orders — survives product delete/archive
-      gst_rate: p.gst_rate,
+      gst_rate: stampRate(price),
+      gst_class: p.gst_class,
       hsn: p.hsn,
       category_id: p.category_id,
       on_sale: p.compare_price != null && p.compare_price > price,

@@ -12,7 +12,7 @@ import { siteUrl } from "@/lib/site";
 /** Spreadsheet headers (Woo-compatible first column names). */
 const HEADERS = [
   "ID", "Type", "SKU", "Name", "Published", "Is featured?", "Categories", "Description",
-  "Regular price", "Sale price", "Stock", "Low stock", "Images", "Video", "GST rate", "HSN",
+  "Regular price", "Sale price", "Stock", "Low stock", "Images", "Video", "GST rate", "GST class", "HSN",
   "Weight (kg)", "Length (cm)", "Width (cm)", "Height (cm)", "External URL", "Size chart", "Slug",
   "Attribute 1 name", "Attribute 1 value(s)", "Attribute 2 name", "Attribute 2 value(s)",
   "Attribute 3 name", "Attribute 3 value(s)", "Meta: variants", "Meta: related", "Meta: status",
@@ -38,6 +38,8 @@ function absImgUrl(key: string | null | undefined) {
 
 /** Build an .xlsx buffer for this store's products. Image columns use public URLs (Woo-style). */
 export async function exportProductsXlsx(store: Pick<Store, "id" | "code" | "handle">) {
+  const { ensureGstClassColumn } = await import("./ensure-gst-class");
+  await ensureGstClassColumn();
   const products = (await query<Record<string, unknown>>("SELECT * FROM store_products WHERE store_id=? ORDER BY id DESC", [store.id])).map(hydrateProduct);
   const cats = await query<{ id: number; name: string }>("SELECT id, name FROM store_categories WHERE store_id=?", [store.id]);
   const catName = Object.fromEntries(cats.map((c) => [c.id, c.name]));
@@ -68,6 +70,7 @@ export async function exportProductsXlsx(store: Pick<Store, "id" | "code" | "han
       p.images.map((k) => absImgUrl(k)).filter(Boolean).join(" | "),
       p.video ? absImgUrl(p.video) || p.video : "",
       p.gst_rate ?? "",
+      p.gst_class ?? "",
       p.hsn ?? "",
       p.ship_box?.w ?? "",
       p.ship_box?.l ?? "",
@@ -255,6 +258,9 @@ async function ingestImageList(
 
 /** Import products from an .xlsx buffer. Remote image URLs are downloaded into this store (Woo-style). */
 export async function importProductsXlsx(store: Store, buf: Buffer) {
+  const { ensureGstClassColumn } = await import("./ensure-gst-class");
+  await ensureGstClassColumn();
+
   const wb = new ExcelJS.Workbook();
   // exceljs typings lag Node 24 Buffer; runtime accepts ArrayBuffer views.
   await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
@@ -282,6 +288,7 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
     images: idx(headers, ["images"]),
     video: idx(headers, ["video"]),
     gst: idx(headers, ["gst rate", "gst_rate"]),
+    gst_class: idx(headers, ["gst class", "gst_class"]),
     hsn: idx(headers, ["hsn"]),
     weight: idx(headers, ["weight (kg)", "weight"]),
     length: idx(headers, ["length (cm)", "length"]),
@@ -385,8 +392,9 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
         : Math.min(1_000_000, Math.max(0, Math.floor(Number(stockRaw) || 0)));
       const lowRaw = get(vals, col.low);
       const low_stock = product_type === "affiliate" || lowRaw === "" ? null : Math.min(9999, Math.max(0, Math.floor(Number(lowRaw) || 0)));
+      const gstClass = get(vals, col.gst_class).replace(/[^\w-]/g, "").slice(0, 40) || null;
       const gstIn = get(vals, col.gst);
-      const gst_rate = gstIn === "" ? null : Number(gstIn);
+      const gst_rate = gstClass ? null : (gstIn === "" ? null : Number(gstIn));
       if (gst_rate != null && ![0, 3, 5, 12, 18, 28].includes(gst_rate)) {
         skipped++; skips.push(`Row ${r}: bad GST rate.`); continue;
       }
@@ -411,8 +419,8 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
 
       if (existing) {
         await exec(
-          "UPDATE store_products SET category_id=?, name=?, description=?, price=?, compare_price=?, gst_rate=?, hsn=?, ship_box=?, sku=?, stock=?, low_stock=?, images=?, video=?, options=?, variants=?, related=?, status=?, featured=?, product_type=?, affiliate_url=?, size_chart=?, digital_files=? WHERE id=? AND store_id=?",
-          [category_id, name, description, price, compare && compare > price ? compare : null, gst_rate, hsn, ship_box ? JSON.stringify(ship_box) : null, sku, stock, low_stock, JSON.stringify(images), video, JSON.stringify(options), JSON.stringify(variants), JSON.stringify(related), status, featured, product_type, affiliate_url, size_chart, digital_files.length ? JSON.stringify(digital_files) : null, existing.id, store.id],
+          "UPDATE store_products SET category_id=?, name=?, description=?, price=?, compare_price=?, gst_rate=?, gst_class=?, hsn=?, ship_box=?, sku=?, stock=?, low_stock=?, images=?, video=?, options=?, variants=?, related=?, status=?, featured=?, product_type=?, affiliate_url=?, size_chart=?, digital_files=? WHERE id=? AND store_id=?",
+          [category_id, name, description, price, compare && compare > price ? compare : null, gst_rate, gstClass, hsn, ship_box ? JSON.stringify(ship_box) : null, sku, stock, low_stock, JSON.stringify(images), video, JSON.stringify(options), JSON.stringify(variants), JSON.stringify(related), status, featured, product_type, affiliate_url, size_chart, digital_files.length ? JSON.stringify(digital_files) : null, existing.id, store.id],
         );
         await mergeIntoLibrary(store.id, options).catch(() => {});
         updated++;
@@ -422,8 +430,8 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
           slug = `${slug}-${Date.now().toString(36).slice(-5)}`;
         }
         await exec(
-          "INSERT INTO store_products (store_id, category_id, name, slug, description, price, compare_price, gst_rate, hsn, ship_box, sku, stock, low_stock, images, video, options, variants, related, status, featured, product_type, affiliate_url, size_chart, digital_files) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-          [store.id, category_id, name, slug, description, price, compare && compare > price ? compare : null, gst_rate, hsn, ship_box ? JSON.stringify(ship_box) : null, sku, stock, low_stock, JSON.stringify(images), video, JSON.stringify(options), JSON.stringify(variants), JSON.stringify(related), status, featured, product_type, affiliate_url, size_chart, digital_files.length ? JSON.stringify(digital_files) : null],
+          "INSERT INTO store_products (store_id, category_id, name, slug, description, price, compare_price, gst_rate, gst_class, hsn, ship_box, sku, stock, low_stock, images, video, options, variants, related, status, featured, product_type, affiliate_url, size_chart, digital_files) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          [store.id, category_id, name, slug, description, price, compare && compare > price ? compare : null, gst_rate, gstClass, hsn, ship_box ? JSON.stringify(ship_box) : null, sku, stock, low_stock, JSON.stringify(images), video, JSON.stringify(options), JSON.stringify(variants), JSON.stringify(related), status, featured, product_type, affiliate_url, size_chart, digital_files.length ? JSON.stringify(digital_files) : null],
         );
         await mergeIntoLibrary(store.id, options).catch(() => {});
         created++;

@@ -22,6 +22,8 @@ export type Product = {
   featured: boolean;
   created_at: string;
   gst_rate: number | null;
+  /** Settings → GST class id; when set, rate comes from the class (+ price slab). */
+  gst_class: string | null;
   hsn: string | null;
   low_stock: number | null;
   ship_box: { w: number | null; l: number | null; b: number | null; h: number | null } | null;

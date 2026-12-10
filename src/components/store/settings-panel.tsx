@@ -4,6 +4,7 @@ import { Lock, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, btnDark, btnLight, card, Field, ImagePick, input, Toggle } from "./ui";
 import { GST_STATES, stateName } from "@/lib/gst-states";
+import { clothingGstClassPreset, describeGstClass, type GstClass } from "@/lib/gst-classes";
 import { DEFAULT_ORIGIN_STATE, defaultZones, type ShippingZone } from "@/lib/shipping-zones";
 
 type PageKey = "privacy" | "terms" | "refund" | "shipping";
@@ -13,7 +14,7 @@ export type S = {
   pages: Record<PageKey, { on: boolean; content: string }>;
   payments: { cod: boolean; upi: { on: boolean; vpa: string; qr_key: string | null }; razorpay: { on: boolean; key_id: string; hasSecret: boolean } };
   planName: string; limit: number | null; plan_expires_at: string | null; razorpayAllowed: boolean;
-  tax: { gstin: string; legalName: string; rate: number; inclusive: boolean; hsn: string; invoicePrefix: string };
+  tax: { gstin: string; legalName: string; rate: number; inclusive: boolean; hsn: string; invoicePrefix: string; classes?: GstClass[] };
   testimonials: { on: boolean; items: Testi[] };
   pageDefaults?: Record<PageKey, string>;
   storefront?: { shipping: Ship; guestCheckout?: boolean; reviews?: ReviewCfg };
@@ -213,8 +214,152 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
             </div>
 
             <div className={cn(card, "space-y-4 p-5")}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold tracking-wide text-muted uppercase">Step 3 · optional</p>
+                  <p className="font-display text-lg font-bold">GST classes</p>
+                  <p className="text-sm text-muted">Assign products to a class (e.g. Clothing). When GST slabs change, update the class once — every linked product follows. Optional price rule: ≤₹2500 → 5%, above → 18%.</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={cn(btnLight, "!py-2 text-xs")}
+                    onClick={() => {
+                      const cur = s.tax.classes ?? [];
+                      if (cur.some((c) => c.id === "clothing")) return;
+                      setS({ ...s, tax: { ...s.tax, classes: [...cur, clothingGstClassPreset()] } });
+                    }}
+                  >
+                    Clothing 5%/18% preset
+                  </button>
+                  <button
+                    type="button"
+                    className={cn(btnLight, "!py-2 text-xs")}
+                    onClick={() => {
+                      const n = (s.tax.classes?.length ?? 0) + 1;
+                      setS({
+                        ...s,
+                        tax: {
+                          ...s.tax,
+                          classes: [...(s.tax.classes ?? []), { id: `c${n}`, name: `Class ${n}`, rate: 5, threshold: null, rateAbove: null }],
+                        },
+                      });
+                    }}
+                  >
+                    <Plus className="size-3.5" /> Add class
+                  </button>
+                </div>
+              </div>
+              {(s.tax.classes ?? []).length === 0 && (
+                <p className="rounded-2xl bg-foreground/[.03] px-4 py-3 text-sm text-muted">No classes yet — products use the store default rate above, or a fixed % in the product editor.</p>
+              )}
+              <div className="space-y-3">
+                {(s.tax.classes ?? []).map((c) => (
+                  <div key={c.id} className="space-y-3 rounded-2xl border border-border p-4">
+                    <div className="flex items-start gap-2">
+                      <input
+                        value={c.name}
+                        onChange={(e) => setS({
+                          ...s,
+                          tax: { ...s.tax, classes: (s.tax.classes ?? []).map((x) => x.id === c.id ? { ...x, name: e.target.value } : x) },
+                        })}
+                        className={cn(input, "flex-1 py-2.5 font-semibold")}
+                        placeholder="Class name (e.g. Clothing)"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setS({ ...s, tax: { ...s.tax, classes: (s.tax.classes ?? []).filter((x) => x.id !== c.id) } })}
+                        className="grid size-10 place-items-center rounded-full text-red-500 hover:bg-red-500/10"
+                        aria-label="Remove class"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </div>
+                    <div>
+                      <p className="mb-1.5 text-[13px] font-semibold">Rate</p>
+                      <div className="grid grid-cols-6 gap-1.5">
+                        {[0, 3, 5, 12, 18, 28].map((r) => (
+                          <button
+                            type="button"
+                            key={r}
+                            onClick={() => setS({
+                              ...s,
+                              tax: { ...s.tax, classes: (s.tax.classes ?? []).map((x) => x.id === c.id ? { ...x, rate: r } : x) },
+                            })}
+                            className={cn("rounded-xl border py-2 text-sm font-semibold", c.rate === r ? "border-foreground bg-foreground text-background" : "border-border")}
+                          >
+                            {r}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2 text-sm font-semibold">
+                      <input
+                        type="checkbox"
+                        className="accent-black"
+                        checked={c.threshold != null && c.rateAbove != null}
+                        onChange={(e) => setS({
+                          ...s,
+                          tax: {
+                            ...s.tax,
+                            classes: (s.tax.classes ?? []).map((x) => x.id === c.id
+                              ? (e.target.checked
+                                ? { ...x, threshold: x.threshold ?? 2500, rateAbove: x.rateAbove ?? 18 }
+                                : { ...x, threshold: null, rateAbove: null })
+                              : x),
+                          },
+                        })}
+                      />
+                      Higher rate when price is above a limit
+                    </label>
+                    {c.threshold != null && c.rateAbove != null && (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="Price above (₹)" hint="Unit sale price. e.g. 2500 for apparel">
+                          <label className="flex items-center rounded-2xl border border-border bg-background px-3 focus-within:border-foreground/40">
+                            <span className="text-muted">₹</span>
+                            <input
+                              inputMode="numeric"
+                              value={c.threshold}
+                              onChange={(e) => {
+                                const n = Number(e.target.value.replace(/[^\d.]/g, "")) || 0;
+                                setS({
+                                  ...s,
+                                  tax: { ...s.tax, classes: (s.tax.classes ?? []).map((x) => x.id === c.id ? { ...x, threshold: n } : x) },
+                                });
+                              }}
+                              className="w-full bg-transparent px-2 py-2.5 outline-none"
+                            />
+                          </label>
+                        </Field>
+                        <div>
+                          <p className="mb-1.5 text-[13px] font-semibold">Rate above that price</p>
+                          <div className="grid grid-cols-6 gap-1.5">
+                            {[0, 3, 5, 12, 18, 28].map((r) => (
+                              <button
+                                type="button"
+                                key={r}
+                                onClick={() => setS({
+                                  ...s,
+                                  tax: { ...s.tax, classes: (s.tax.classes ?? []).map((x) => x.id === c.id ? { ...x, rateAbove: r } : x) },
+                                })}
+                                className={cn("rounded-xl border py-2 text-sm font-semibold", c.rateAbove === r ? "border-foreground bg-foreground text-background" : "border-border")}
+                              >
+                                {r}%
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    <p className="text-xs text-muted">{describeGstClass(c)}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className={cn(card, "space-y-4 p-5")}>
               <div>
-                <p className="text-xs font-bold tracking-wide text-muted uppercase">Step 3 · optional</p>
+                <p className="text-xs font-bold tracking-wide text-muted uppercase">Step 4 · optional</p>
                 <p className="font-display text-lg font-bold">Invoice extras</p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">

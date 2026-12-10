@@ -6,13 +6,14 @@ import { flattenTree } from "@/lib/category-tree";
 import { isColourOption } from "@/lib/colors";
 import { ValuesEditor, type Attr } from "@/components/seller/attributes";
 import { api, btnDark, btnLight, card, Field, Gallery, ImagePick, imgUrl, inr, input, MediaPicker, ProgressRing, Toggle, uploadVideo } from "./ui";
+import { describeGstClass, type GstClass } from "@/lib/gst-classes";
 
 type Variant = { key: string; price: number | null; stock: number | null; sku?: string | null };
 export type P = {
   id: number; category_id: number | null; name: string; slug: string; description: string | null; price: number; compare_price: number | null;
   sku: string | null; stock: number | null; images: string[]; options: { name: string; values: string[]; swatches?: Record<string, string> }[];
   variants: Variant[]; status: "active" | "draft" | "archived"; featured: boolean;
-  gst_rate?: number | null; hsn?: string | null; low_stock?: number | null; ship_box?: { w: number | null; l: number | null; b: number | null; h: number | null } | null; related?: number[]; video?: string | null;
+  gst_rate?: number | null; gst_class?: string | null; hsn?: string | null; low_stock?: number | null; ship_box?: { w: number | null; l: number | null; b: number | null; h: number | null } | null; related?: number[]; video?: string | null;
   product_type?: "simple" | "variable" | "affiliate" | "digital"; affiliate_url?: string | null; size_chart?: string | null;
   digital_files?: { name: string; key: string; bytes?: number | null }[];
 };
@@ -36,7 +37,7 @@ const STOCK_BADGE = {
 };
 const stockLabel = (s: ReturnType<typeof stockInfo>) => (s.state === "untracked" ? "Not tracked" : s.state === "out" ? "Out of stock" : `${s.total} in stock${s.state === "low" ? " · low" : ""}`);
 
-export function ProductsPanel({ products, setProducts, categories, setCategories, limit, handle, attributes: initialAttrs }: { products: P[]; setProducts: (p: P[]) => void; categories: C[]; setCategories: (c: C[]) => void; limit: number | null; handle: string; attributes: Attr[] }) {
+export function ProductsPanel({ products, setProducts, categories, setCategories, limit, handle, attributes: initialAttrs, gstClasses = [] }: { products: P[]; setProducts: (p: P[]) => void; categories: C[]; setCategories: (c: C[]) => void; limit: number | null; handle: string; attributes: Attr[]; gstClasses?: GstClass[] }) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<number | "all">("all");
   const [show, setShow] = useState<"all" | "active" | "draft" | "archived" | "low" | "out">("all");
@@ -337,6 +338,7 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
           setCategories={setCategories}
           attributes={attrs}
           all={products}
+          gstClasses={gstClasses}
           onClose={() => { setEdit(null); setDupFrom(null); }}
           onSaved={onSaved}
           onDeleted={(id, archived) => {
@@ -353,7 +355,7 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
 
 type Opt = { name: string; values: string[]; swatches: Record<string, string> };
 
-function ProductEditor({ initial, copyFrom, categories, setCategories, attributes, all, onClose, onSaved, onDeleted }: { initial: P | null; copyFrom: P | null; categories: C[]; setCategories: (c: C[]) => void; attributes: Attr[]; all: P[]; onClose: () => void; onSaved: (p: P) => void; onDeleted: (id: number, archived?: boolean) => void }) {
+function ProductEditor({ initial, copyFrom, categories, setCategories, attributes, all, gstClasses, onClose, onSaved, onDeleted }: { initial: P | null; copyFrom: P | null; categories: C[]; setCategories: (c: C[]) => void; attributes: Attr[]; all: P[]; gstClasses: GstClass[]; onClose: () => void; onSaved: (p: P) => void; onDeleted: (id: number, archived?: boolean) => void }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const src = initial ?? copyFrom;
@@ -362,7 +364,10 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
   const [f, setF] = useState(() => ({
     name: initial ? initial.name : copyFrom ? `${copyFrom.name} (copy)` : "",
     price: src ? String(src.price) : "", compare_price: src?.compare_price ? String(src.compare_price) : "",
-    description: src?.description ?? "", sku: initial?.sku ?? "", gst_rate: src?.gst_rate == null ? "" : String(Number(src.gst_rate)), hsn: src?.hsn ?? "",
+    description: src?.description ?? "", sku: initial?.sku ?? "",
+    gst_rate: src?.gst_class ? "" : (src?.gst_rate == null ? "" : String(Number(src.gst_rate))),
+    gst_class: src?.gst_class ?? "",
+    hsn: src?.hsn ?? "",
     weight: src?.ship_box?.w == null ? "" : String(src.ship_box.w), length: src?.ship_box?.l == null ? "" : String(src.ship_box.l),
     width: src?.ship_box?.b == null ? "" : String(src.ship_box.b), height: src?.ship_box?.h == null ? "" : String(src.ship_box.h),
     stock: src?.stock == null ? "" : String(src.stock), low_stock: src?.low_stock == null ? "" : String(src.low_stock),
@@ -642,11 +647,36 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
           </div>}
 
           <div className={section}>
-            {h("Tax")}
-            <Field label="GST on this product" hint="e.g. 28% for some accessories. “Store default” uses Settings → GST.">
+            {h("Tax", "Prefer a GST class — when the slab changes, update Settings → GST once and every product in that class follows.")}
+            <Field label="GST on this product" hint={f.gst_class ? (gstClasses.find((c) => c.id === f.gst_class) ? describeGstClass(gstClasses.find((c) => c.id === f.gst_class)!) : "Class from settings") : "Store default uses Settings → GST. Fixed % overrides everything."}>
               <div className="flex flex-wrap gap-2">
-                {[["", "Store default"], ["0", "0%"], ["3", "3%"], ["5", "5%"], ["12", "12%"], ["18", "18%"], ["28", "28%"]].map(([v, l]) => (
-                  <button type="button" key={l} onClick={() => set("gst_rate", v)} className={cn("rounded-full border px-3.5 py-2 text-[13px] font-semibold", f.gst_rate === v ? "border-foreground bg-foreground text-background" : "border-border text-muted")}>{l}</button>
+                <button
+                  type="button"
+                  onClick={() => { set("gst_class", ""); set("gst_rate", ""); }}
+                  className={cn("rounded-full border px-3.5 py-2 text-[13px] font-semibold", !f.gst_class && f.gst_rate === "" ? "border-foreground bg-foreground text-background" : "border-border text-muted")}
+                >
+                  Store default
+                </button>
+                {gstClasses.map((c) => (
+                  <button
+                    type="button"
+                    key={c.id}
+                    title={describeGstClass(c)}
+                    onClick={() => { set("gst_class", c.id); set("gst_rate", ""); }}
+                    className={cn("rounded-full border px-3.5 py-2 text-[13px] font-semibold", f.gst_class === c.id ? "border-foreground bg-foreground text-background" : "border-border text-muted")}
+                  >
+                    {c.name}
+                  </button>
+                ))}
+                {[["0", "0%"], ["3", "3%"], ["5", "5%"], ["12", "12%"], ["18", "18%"], ["28", "28%"]].map(([v, l]) => (
+                  <button
+                    type="button"
+                    key={l}
+                    onClick={() => { set("gst_class", ""); set("gst_rate", v); }}
+                    className={cn("rounded-full border px-3.5 py-2 text-[13px] font-semibold", !f.gst_class && f.gst_rate === v ? "border-foreground bg-foreground text-background" : "border-border text-muted")}
+                  >
+                    {l}
+                  </button>
                 ))}
               </div>
               <input value={f.hsn} onChange={(e) => set("hsn", e.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" placeholder="HSN code (optional), e.g. 6204" className={cn(input, "mt-2.5 py-2.5")} />
