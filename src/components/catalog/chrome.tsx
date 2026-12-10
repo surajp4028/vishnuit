@@ -372,11 +372,21 @@ function fallbackNavLinks(base: string): NavLink[] {
   ];
 }
 
+function dedupeNavLinks(links: NavLink[]): NavLink[] {
+  const seen = new Set<string>();
+  return links.filter((l) => {
+    const key = `${l.href.replace(/\/$/, "") || "/"}|${l.label.trim().toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function primaryNavLinks(base: string, appearance?: StoreAppearance): NavLink[] {
   if (!appearance) return fallbackNavLinks(base);
   const items = menuForLocation(appearance, "primary");
   if (!items.length) return fallbackNavLinks(base);
-  return items.map((it) => ({ href: resolveMenuHref(base, it.url), label: it.label, target: it.target }));
+  return dedupeNavLinks(items.map((it) => ({ href: resolveMenuHref(base, it.url), label: it.label, target: it.target })));
 }
 
 function mobileNavLinks(base: string, appearance?: StoreAppearance): NavLink[] {
@@ -384,7 +394,7 @@ function mobileNavLinks(base: string, appearance?: StoreAppearance): NavLink[] {
   const mobile = menuForLocation(appearance, "mobile");
   const items = mobile.length ? mobile : menuForLocation(appearance, "primary");
   if (!items.length) return fallbackNavLinks(base);
-  return items.map((it) => ({ href: resolveMenuHref(base, it.url), label: it.label, target: it.target }));
+  return dedupeNavLinks(items.map((it) => ({ href: resolveMenuHref(base, it.url), label: it.label, target: it.target })));
 }
 
 /** Compact store header: logo · search · account · cart, with a category strip underneath. */

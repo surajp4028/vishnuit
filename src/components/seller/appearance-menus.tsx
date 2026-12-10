@@ -123,9 +123,13 @@ export function AppearanceMenusEditor({
     if (!sec) return;
     const rows = sec.rows.filter((r) => checked[`${key}:${r.ref}`]);
     if (!rows.length) { flash("Select at least one item"); return; }
+    const norm = (u: string) => (u || "/").trim().replace(/\/+$/, "") || "/";
+    const existing = new Set(items.map((it) => `${(it.label || "").trim().toLowerCase()}|${norm(it.url)}`));
+    const fresh = rows.filter((r) => !existing.has(`${r.label.trim().toLowerCase()}|${norm(r.url)}`));
+    if (!fresh.length) { flash("Those links are already in this menu"); return; }
     setItems([
       ...items,
-      ...rows.map((r) => newMenuItem({ type: r.type, label: r.label, url: r.url, ref: r.ref })),
+      ...fresh.map((r) => newMenuItem({ type: r.type, label: r.label, url: r.url, ref: r.ref })),
     ]);
     setChecked((c) => {
       const n = { ...c };
