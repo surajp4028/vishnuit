@@ -18,14 +18,27 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
   const s = await getStoreByHandle((await params).handle);
   if (!s) return { title: "Store not found" };
   const icon = imgUrl(s.storefront.favicon || s.logo_key);
-  const description = s.tagline || (s.about ? s.about.slice(0, 160) : `Shop ${s.name} online — cash on delivery and easy returns.`);
+  const description = (s.about ? s.about.slice(0, 200) : "") || s.tagline || `Shop ${s.name} online — cash on delivery and easy returns.`;
+  const shareKey =
+    (s.storefront as { share_image?: string | null }).share_image ||
+    s.storefront.banners?.[0]?.key ||
+    s.logo_key;
+  const ogImage = imgUrl(shareKey || undefined);
+  const url = storeAbsUrl(s);
   return {
     title: { absolute: s.name, template: `%s · ${s.name}` },
     description,
     icons: icon ? { icon: [{ url: icon }], apple: [{ url: icon }] } : undefined,
-    openGraph: { type: "website", siteName: s.name, title: s.name, description, url: storeAbsUrl(s) },
-    twitter: { card: "summary_large_image", title: s.name, description },
-    alternates: { canonical: storeAbsUrl(s) },
+    openGraph: {
+      type: "website",
+      siteName: s.name,
+      title: s.name,
+      description,
+      url,
+      images: ogImage ? [{ url: ogImage, width: 1200, height: 630 }] : undefined,
+    },
+    twitter: { card: "summary_large_image", title: s.name, description, images: ogImage ? [ogImage] : undefined },
+    alternates: { canonical: url },
     ...(isTestStore(s.handle) ? { robots: { index: false, follow: false } } : {}),
   };
 }

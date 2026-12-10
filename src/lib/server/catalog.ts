@@ -119,6 +119,8 @@ export type StoreFront = {
   reviews: StoreReviewSettings;
   pixels: { meta: string; ga: string };
   favicon: string | null;
+  /** Optional WhatsApp / OG share image (wide JPG/PNG). Empty = first banner or logo. */
+  share_image?: string | null;
   /** Floating WhatsApp button: on/off and an optional number different from the store contact. */
   wa: { on: boolean; number: string };
   /** Ashwa-style header / footer / menus / general chrome (seller Appearance). */
