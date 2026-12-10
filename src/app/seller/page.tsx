@@ -4,6 +4,7 @@ import { queryOne } from "@/lib/server/db";
 import { effectivePlan } from "@/lib/server/catalog";
 import { requireSeller, storeOrders } from "@/lib/server/seller";
 import { StoreLinkCard } from "@/components/seller/widgets";
+import { DemoSeedCard } from "@/components/seller/demo-seed-card";
 
 export const metadata = { title: "Dashboard" };
 
@@ -38,6 +39,11 @@ export default async function SellerHome() {
         <h1 className="font-display text-2xl font-extrabold tracking-tight md:text-3xl">Dashboard</h1>
       </div>
       <StoreLinkCard handle={store.handle} name={store.name} domain={store.domain && store.domain_ok ? store.domain : null} />
+
+      <DemoSeedCard
+        productCount={products}
+        storefrontHref={store.domain && store.domain_ok ? `https://${store.domain}` : `/catalog/@${store.handle}`}
+      />
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Link href="/seller/appearance" className="group rounded-2xl border border-border bg-card p-5 transition hover:border-foreground/25">

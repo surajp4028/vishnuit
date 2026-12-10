@@ -137,15 +137,49 @@ export function MediaEditor({
   }, [fx, flipH, flipV, ox, oy, rot, zoom]);
 
   useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | null = null;
     const img = new Image();
-    img.crossOrigin = "anonymous";
     img.onload = () => {
+      if (cancelled) return;
       imgRef.current = img;
       setReady(true);
+      setErr("");
     };
-    img.onerror = () => setErr("Could not load image.");
-    img.src = `${item.url}${item.url.includes("?") ? "&" : "?"}me=${Date.now()}`;
-    return () => { imgRef.current = null; };
+    img.onerror = () => {
+      if (!cancelled) setErr("Could not load image.");
+    };
+
+    (async () => {
+      try {
+        // Same-origin proxy avoids S3 redirect CORS blocking canvas reads.
+        const base = item.url.includes("/api/catalog/img")
+          ? `${item.url}${item.url.includes("?") ? "&" : "?"}proxy=1`
+          : item.url;
+        if (base.includes("proxy=1")) {
+          const res = await fetch(`${base}&me=${Date.now()}`);
+          if (!res.ok) throw new Error("fetch");
+          const blob = await res.blob();
+          objectUrl = URL.createObjectURL(blob);
+          if (cancelled) {
+            URL.revokeObjectURL(objectUrl);
+            return;
+          }
+          img.src = objectUrl;
+        } else {
+          img.crossOrigin = "anonymous";
+          img.src = `${base}${base.includes("?") ? "&" : "?"}me=${Date.now()}`;
+        }
+      } catch {
+        if (!cancelled) setErr("Could not load image.");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      imgRef.current = null;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
   }, [item.url]);
 
   useEffect(() => {

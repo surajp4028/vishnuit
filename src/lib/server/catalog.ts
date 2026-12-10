@@ -169,7 +169,7 @@ const json = <T,>(v: unknown, fallback: T): T => {
   return v as T;
 };
 
-function hydrateFront(f: Partial<StoreFront>): StoreFront {
+export function hydrateFront(f: Partial<StoreFront>): StoreFront {
   const d = emptyFront();
   const look = f.look === "minimal" || f.look === "soft" ? f.look : "sharp";
   const appearance = hydrateAppearance((f as { appearance?: unknown }).appearance, look);

@@ -168,24 +168,91 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
         </>
       )}
 
-      {section === "tax" && (
-        <div className={cn(card, "space-y-5 p-5")}>
-          <p className="text-sm text-muted">Shown on the invoices your customers get. Add a GSTIN to issue GST tax invoices (CGST + SGST split).</p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="GSTIN (optional)"><input value={s.tax.gstin} onChange={(e) => setS({ ...s, tax: { ...s.tax, gstin: e.target.value.toUpperCase().slice(0, 15) } })} placeholder="07ABCDE1234F1Z5" className={cn(input, "uppercase")} /></Field>
-            <Field label="Legal business name" hint="As on your GST certificate"><input value={s.tax.legalName} onChange={(e) => setS({ ...s, tax: { ...s.tax, legalName: e.target.value } })} placeholder={s.name} className={input} /></Field>
-            <Field label="GST rate on your products">
-              <div className="grid grid-cols-6 gap-1.5">
-                {[0, 3, 5, 12, 18, 28].map((r) => <button type="button" key={r} onClick={() => setS({ ...s, tax: { ...s.tax, rate: r } })} className={cn("rounded-xl border py-2.5 text-sm font-semibold", s.tax.rate === r ? "border-foreground bg-foreground text-background" : "border-border")}>{r}%</button>)}
+      {section === "tax" && (() => {
+        const gstin = s.tax.gstin.trim().toUpperCase();
+        const rate = s.tax.rate;
+        const ready = gstin.length > 0 && rate > 0;
+        const sellerState = gstin.slice(0, 2);
+        const r2 = (n: number) => Math.round(n * 100) / 100;
+        const money = (n: number) => `₹${r2(n).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+        const sample = s.tax.inclusive ? 1180 : 1000;
+        const taxable = r2(s.tax.inclusive ? sample / (1 + rate / 100) : sample);
+        const gst = r2(s.tax.inclusive ? sample - taxable : sample * rate / 100);
+        const cgst = r2((taxable * rate) / 200);
+        const sgst = r2(gst - cgst);
+        return (
+          <div className="space-y-4">
+            <div className={cn(card, "space-y-4 p-5")}>
+              <div>
+                <p className="text-xs font-bold tracking-wide text-muted uppercase">Step 1</p>
+                <p className="font-display text-lg font-bold">Your GST details</p>
+                <p className="text-sm text-muted">Fill these two things. We handle CGST / SGST / IGST on checkout and invoices — you don’t set them separately.</p>
               </div>
-            </Field>
-            <Field label="HSN code (optional)" hint="e.g. 6204 for women's garments"><input value={s.tax.hsn} onChange={(e) => setS({ ...s, tax: { ...s.tax, hsn: e.target.value.replace(/\D/g, "").slice(0, 8) } })} inputMode="numeric" className={input} /></Field>
-            <Field label="Invoice number prefix"><input value={s.tax.invoicePrefix} onChange={(e) => setS({ ...s, tax: { ...s.tax, invoicePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) } })} className={cn(input, "uppercase")} /></Field>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="GSTIN" hint="15 characters from your GST certificate. First 2 digits = your state.">
+                  <input value={s.tax.gstin} onChange={(e) => setS({ ...s, tax: { ...s.tax, gstin: e.target.value.toUpperCase().slice(0, 15) } })} placeholder="07ABCDE1234F1Z5" className={cn(input, "uppercase")} autoComplete="off" />
+                </Field>
+                <Field label="Legal business name" hint="As on your GST certificate">
+                  <input value={s.tax.legalName} onChange={(e) => setS({ ...s, tax: { ...s.tax, legalName: e.target.value } })} placeholder={s.name} className={input} />
+                </Field>
+              </div>
+            </div>
+
+            <div className={cn(card, "space-y-4 p-5")}>
+              <div>
+                <p className="text-xs font-bold tracking-wide text-muted uppercase">Step 2</p>
+                <p className="font-display text-lg font-bold">Tax rate on products</p>
+                <p className="text-sm text-muted">Pick the slab you charge. A product can override this in the product editor.</p>
+              </div>
+              <div className="grid grid-cols-6 gap-1.5">
+                {[0, 3, 5, 12, 18, 28].map((r) => (
+                  <button type="button" key={r} onClick={() => setS({ ...s, tax: { ...s.tax, rate: r } })} className={cn("rounded-xl border py-2.5 text-sm font-semibold", s.tax.rate === r ? "border-foreground bg-foreground text-background" : "border-border")}>{r}%</button>
+                ))}
+              </div>
+              <Toggle on={s.tax.inclusive} onChange={(v) => setS({ ...s, tax: { ...s.tax, inclusive: v } })} label="Prices already include GST" sub={s.tax.inclusive ? "Recommended. Shopper total stays the same; invoice shows the tax inside." : "GST is added on top at checkout."} />
+            </div>
+
+            <div className={cn(card, "space-y-4 p-5")}>
+              <div>
+                <p className="text-xs font-bold tracking-wide text-muted uppercase">Step 3 · optional</p>
+                <p className="font-display text-lg font-bold">Invoice extras</p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="HSN code" hint="e.g. 6204 for garments">
+                  <input value={s.tax.hsn} onChange={(e) => setS({ ...s, tax: { ...s.tax, hsn: e.target.value.replace(/\D/g, "").slice(0, 8) } })} inputMode="numeric" className={input} />
+                </Field>
+                <Field label="Invoice number prefix">
+                  <input value={s.tax.invoicePrefix} onChange={(e) => setS({ ...s, tax: { ...s.tax, invoicePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) } })} className={cn(input, "uppercase")} />
+                </Field>
+              </div>
+            </div>
+
+            <div className={cn(card, "space-y-3 p-5")}>
+              <p className="font-display text-lg font-bold">What shoppers will see</p>
+              <ol className="list-decimal space-y-2 pl-5 text-sm text-muted">
+                <li>Customer in <span className="font-semibold text-foreground">your state</span> → invoice shows <span className="font-semibold text-foreground">CGST + SGST</span> (half the rate each).</li>
+                <li>Customer in <span className="font-semibold text-foreground">another state</span> → invoice shows <span className="font-semibold text-foreground">IGST</span> (full rate).</li>
+                <li>Delivery charge is taxed with the goods. State comes from the checkout address.</li>
+              </ol>
+              {!ready && (
+                <p className="rounded-2xl bg-amber-500/10 px-4 py-3 text-sm text-amber-800">
+                  To turn this on: enter GSTIN, pick a rate above 0%, then Save.
+                </p>
+              )}
+              {ready && (
+                <div className="rounded-2xl border border-border p-4 text-sm">
+                  <p className="text-xs font-semibold tracking-wide text-muted uppercase">Example for a ₹{sample.toLocaleString("en-IN")} order</p>
+                  <p className="mt-2 font-semibold">
+                    Your state: {stateName(sellerState) || sellerState}<br />
+                    Same state → CGST {money(cgst)} + SGST {money(sgst)}<br />
+                    Other state → IGST {money(gst)}
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
-          <Toggle on={s.tax.inclusive} onChange={(v) => setS({ ...s, tax: { ...s.tax, inclusive: v } })} label="Prices include GST" sub={s.tax.inclusive ? "Recommended. ₹1,180 price = ₹1,000 + ₹180 GST on the invoice." : "GST is added on top of your prices at checkout."} />
-          {!s.tax.gstin && s.tax.rate > 0 && <p className="rounded-2xl bg-amber-500/10 px-4 py-3 text-sm text-amber-700">Add your GSTIN — without it invoices won't show GST.</p>}
-        </div>
-      )}
+        );
+      })()}
 
       {section === "pages" && (
         <div className="space-y-3">
