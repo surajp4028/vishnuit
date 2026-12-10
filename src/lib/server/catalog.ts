@@ -298,12 +298,15 @@ export function hydrateProduct(r: Record<string, unknown>): Product {
   const options = json<Product["options"]>(r.options, []);
   const variants = json<Product["variants"]>(r.variants, []);
   const rawType = String(r.product_type ?? "");
+  // Affiliate/digital stick; otherwise options/variants mean Variable even if DB still says simple.
   const product_type: Product["product_type"] =
-    rawType === "simple" || rawType === "variable" || rawType === "affiliate" || rawType === "digital"
+    rawType === "affiliate" || rawType === "digital"
       ? rawType
-      : options.length
+      : options.length > 0 || variants.length > 0
         ? "variable"
-        : "simple";
+        : rawType === "variable"
+          ? "variable"
+          : "simple";
   const digital_files = json<{ name?: string; key?: string; path?: string; bytes?: number | null }[]>(r.digital_files, [])
     .filter((f) => f && typeof (f.key ?? f.path) === "string")
     .map((f) => ({ name: String(f.name || (f.key ?? f.path)!.split("/").pop() || "file"), key: String(f.key ?? f.path), bytes: f.bytes ?? null }))

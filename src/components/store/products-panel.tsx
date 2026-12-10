@@ -303,7 +303,7 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
                 <div key={p.id} className={cn(card, "min-w-0 p-3")}>
                   <div className="flex min-w-0 gap-3">
                     <input type="checkbox" checked={on} onChange={() => toggleSel(p.id)} aria-label={`Select ${p.name}`} className="mt-1 size-4 shrink-0 rounded border-border accent-foreground" />
-                    <button onClick={() => setEdit(p)} className="size-20 shrink-0 overflow-hidden rounded-2xl bg-foreground/5">
+                    <button onClick={() => setEdit(p)} className="size-20 shrink-0 overflow-hidden rounded-none bg-foreground/5">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       {p.images[0] && <img src={imgUrl(p.images[0])!} alt="" className="size-full object-cover" />}
                     </button>
@@ -359,8 +359,13 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
   const scrollRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const src = initial ?? copyFrom;
-  const inferredType = (src?.product_type as "simple" | "variable" | "affiliate" | "digital" | undefined)
-    ?? ((src?.options?.length ?? 0) > 0 ? "variable" : "simple");
+  const inferredType = ((): "simple" | "variable" | "affiliate" | "digital" => {
+    const t = src?.product_type;
+    if (t === "affiliate" || t === "digital") return t;
+    if ((src?.options?.length ?? 0) > 0 || (src?.variants?.length ?? 0) > 0) return "variable";
+    if (t === "variable") return "variable";
+    return "simple";
+  })();
   const [f, setF] = useState(() => ({
     name: initial ? initial.name : copyFrom ? `${copyFrom.name} (copy)` : "",
     price: src ? String(src.price) : "", compare_price: src?.compare_price ? String(src.compare_price) : "",

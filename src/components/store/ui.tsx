@@ -315,7 +315,7 @@ export function Gallery({ value, onChange }: { value: string[]; onChange: (v: st
       <div className="mb-2 flex items-center justify-between"><span className="text-[13px] font-semibold">Photos <span className="font-normal text-muted">· {value.length}/10 · first one is the cover</span></span></div>
       <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
         {value.map((k, i) => (
-          <div key={k} className="group relative aspect-square overflow-hidden rounded-2xl border border-border bg-background">
+          <div key={k} className="group relative aspect-square overflow-hidden rounded-none border border-border bg-background">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={imgUrl(k)!} alt="" className="size-full object-cover" />
             <button type="button" onClick={() => onChange(value.filter((x) => x !== k))} aria-label="Remove photo" className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full bg-black/60 text-white"><X className="size-3.5" /></button>
@@ -327,7 +327,7 @@ export function Gallery({ value, onChange }: { value: string[]; onChange: (v: st
           </div>
         ))}
         {ups.map((u) => (
-          <div key={u.id} className="relative aspect-square overflow-hidden rounded-2xl border border-border">
+          <div key={u.id} className="relative aspect-square overflow-hidden rounded-none border border-border">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={u.preview} alt="" className="size-full object-cover opacity-40 blur-[1px]" />
             <span className="absolute inset-0 grid place-items-center"><ProgressRing pct={u.pct} /></span>
@@ -335,10 +335,10 @@ export function Gallery({ value, onChange }: { value: string[]; onChange: (v: st
         ))}
         {room > 0 && (
           <>
-            <button type="button" onClick={() => ref.current?.click()} className="grid aspect-square place-items-center rounded-2xl border-2 border-dashed border-border bg-background text-muted transition hover:border-foreground/40 hover:text-foreground">
+            <button type="button" onClick={() => ref.current?.click()} className="grid aspect-square place-items-center rounded-none border-2 border-dashed border-border bg-background text-muted transition hover:border-foreground/40 hover:text-foreground">
               <span className="flex flex-col items-center gap-1 text-xs font-semibold"><Upload className="size-5" /> Upload</span>
             </button>
-            <button type="button" onClick={() => setLib(true)} className="grid aspect-square place-items-center rounded-2xl border-2 border-dashed border-border bg-background text-muted transition hover:border-foreground/40 hover:text-foreground">
+            <button type="button" onClick={() => setLib(true)} className="grid aspect-square place-items-center rounded-none border-2 border-dashed border-border bg-background text-muted transition hover:border-foreground/40 hover:text-foreground">
               <span className="flex flex-col items-center gap-1 text-xs font-semibold"><Images className="size-5" /> Library</span>
             </button>
           </>

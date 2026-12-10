@@ -3,6 +3,7 @@ import { num, str } from "./store-auth";
 import { isCatalogKey } from "./s3";
 import { query } from "./db";
 import { normalizeDigitalFiles } from "./digital";
+import { withColourSwatches } from "@/lib/colors";
 
 
 
@@ -41,7 +42,7 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
   const digital_files = product_type === "digital" ? normalizeDigitalFiles(b.digital_files, storeCode) : [];
   if (product_type === "digital" && !digital_files.length) return { error: "Add at least one downloadable file for a digital product." } as const;
 
-  let options = (Array.isArray(b.options) ? b.options : [])
+  let options = withColourSwatches((Array.isArray(b.options) ? b.options : [])
     .map((o: { name?: unknown; values?: unknown; swatches?: unknown }) => {
       const values = (Array.isArray(o?.values) ? o.values : String(o?.values ?? "").split(",")).map((v: unknown) => str(v, 40)).filter(Boolean).slice(0, 30);
       // Colour swatches: only for listed values, only #rrggbb.
@@ -50,7 +51,7 @@ export function parseProduct(b: Record<string, unknown>, storeCode: string, cate
       return { name: str(o?.name, 30), values, ...(Object.keys(swatches).length ? { swatches } : {}) };
     })
     .filter((o) => o.name && o.values.length)
-    .slice(0, 3);
+    .slice(0, 3));
 
   // Non-variable types never keep option matrices.
   if (product_type !== "variable") {

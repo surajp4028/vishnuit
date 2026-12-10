@@ -8,6 +8,7 @@ import { mergeIntoLibrary } from "./attributes";
 import { normalizeDigitalFiles } from "./digital";
 import { storageProblem } from "./storage";
 import { siteUrl } from "@/lib/site";
+import { withColourSwatches } from "@/lib/colors";
 
 /** Spreadsheet headers (Woo-compatible first column names). */
 const HEADERS = [
@@ -330,7 +331,7 @@ async function ingestImageList(
   return out;
 }
 
-type XOpt = { name: string; values: string[] };
+type XOpt = { name: string; values: string[]; swatches?: Record<string, string> };
 type XVar = { key: string; price: number | null; stock: number | null; sku?: string | null };
 
 /** Cartesian variant keys — same shape as the product editor (`Size:S / Color:Red`). */
@@ -360,7 +361,7 @@ function parseAttrPairs(getCell: (i: number | null) => string, cols: { a1n: numb
     const values = getCell(vI).split(",").map((x) => x.trim()).filter(Boolean).slice(0, 30);
     if (n && values.length) options.push({ name: n, values });
   }
-  return options;
+  return withColourSwatches(options);
 }
 
 /** Import products from an .xlsx buffer. Remote image URLs are downloaded into this store (Woo-style). */
