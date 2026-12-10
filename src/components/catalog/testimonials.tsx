@@ -28,8 +28,8 @@ export function Testimonials({ reviews }: { reviews: T[] }) {
   const n = reviews.length;
   if (!n) return null;
   const avg = reviews.reduce((a, t) => a + t.rating, 0) / n;
-  // Two rows once there are enough reviews; each row repeated so the loop never shows a gap.
-  const rows = n >= 6 ? [reviews.slice(0, Math.ceil(n / 2)), reviews.slice(Math.ceil(n / 2))] : [reviews];
+  // Always two rows when 2+ reviews; each row repeated so the loop never shows a gap.
+  const rows = n >= 2 ? [reviews.slice(0, Math.ceil(n / 2)), reviews.slice(Math.ceil(n / 2))] : [reviews];
   const fill = (row: T[]) => { let out = row; while (out.length < 8) out = [...out, ...row]; return out; };
   return (
     <section className="mt-16 sm:mt-24">

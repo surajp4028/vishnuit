@@ -330,6 +330,39 @@ async function ingestImageList(
   return out;
 }
 
+type XOpt = { name: string; values: string[] };
+type XVar = { key: string; price: number | null; stock: number | null; sku?: string | null };
+
+/** Cartesian variant keys — same shape as the product editor (`Size:S / Color:Red`). */
+function cartesianKeys(options: XOpt[]): string[] {
+  const lists = options.filter((o) => o.name && o.values.length);
+  if (!lists.length) return [];
+  return lists.reduce<string[]>((acc, o) => {
+    if (!acc.length) return o.values.map((v) => `${o.name}:${v}`);
+    return acc.flatMap((a) => o.values.map((v) => `${a} / ${o.name}:${v}`));
+  }, []);
+}
+
+/** Build variants from options; fill customer price + stock from the parent row when Meta:variants is empty. */
+function generateVariants(options: XOpt[], price: number, stock: number | null): XVar[] {
+  return cartesianKeys(options).slice(0, 200).map((key) => ({
+    key,
+    price: price > 0 ? price : null,
+    stock,
+    sku: null,
+  }));
+}
+
+function parseAttrPairs(getCell: (i: number | null) => string, cols: { a1n: number | null; a1v: number | null; a2n: number | null; a2v: number | null; a3n: number | null; a3v: number | null }): XOpt[] {
+  const options: XOpt[] = [];
+  for (const [nI, vI] of [[cols.a1n, cols.a1v], [cols.a2n, cols.a2v], [cols.a3n, cols.a3v]] as const) {
+    const n = getCell(nI).slice(0, 30);
+    const values = getCell(vI).split(",").map((x) => x.trim()).filter(Boolean).slice(0, 30);
+    if (n && values.length) options.push({ name: n, values });
+  }
+  return options;
+}
+
 /** Import products from an .xlsx buffer. Remote image URLs are downloaded into this store (Woo-style). */
 export async function importProductsXlsx(store: Store, buf: Buffer) {
   const { ensureGstClassColumn } = await import("./ensure-gst-class");
@@ -378,6 +411,7 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
     related: idx(headers, ["meta: related", "related"]),
     status: idx(headers, ["meta: status", "status"]),
     digital_files: idx(headers, ["meta: digital_files", "digital_files", "downloadable files"]),
+    parent: idx(headers, ["parent", "parent sku", "parent_id"]),
   };
   if (col.name == null) {
     return { created: 0, updated: 0, skipped: 0, errors: ["Missing Name column."], skips: [] as string[], imagesDownloaded: 0, imagesFailed: 0, imagesReused: 0 };
@@ -402,36 +436,75 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
   const skips: string[] = [];
   const imgCache = new Map<string, string | null>();
   const imgStats: IngestStats = { downloaded: 0, failed: 0, reused: 0 };
+  /** Woo-style variation rows applied after parents exist. */
+  type PendingVar = { row: number; parentRef: string; options: XOpt[]; price: number | null; stock: number | null; sku: string | null };
+  const pendingVars: PendingVar[] = [];
+  const bySku = new Map<string, number>();
+  const byId = new Map<number, number>();
 
   for (let r = 2; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
     const vals: ExcelJS.CellValue[] = [];
     row.eachCell({ includeEmpty: true }, (c, colN) => { vals[colN - 1] = c.value as ExcelJS.CellValue; });
-    const name = get(vals, col.name).slice(0, 160);
+    const cell = (i: number | null) => get(vals, i);
+    const typeRaw = cell(col.type).toLowerCase() || "simple";
+    const name = cell(col.name).slice(0, 160);
+
+    // Woo child rows: Type=variation + Parent — attach price/stock/attrs onto the parent product.
+    if (typeRaw === "variation") {
+      const parentRef = cell(col.parent) || "";
+      if (!parentRef) {
+        skipped++;
+        skips.push(`Row ${r}: variation needs Parent (ID or SKU).`);
+        continue;
+      }
+      let vPrice = Number(cell(col.price));
+      const saleRaw = cell(col.sale);
+      let vCompare = saleRaw ? Number(saleRaw) : null;
+      if (vCompare != null && vCompare > 0 && vPrice > 0 && vCompare < vPrice) {
+        const tmp = vPrice; vPrice = vCompare; vCompare = tmp;
+      }
+      const stockRaw = cell(col.stock);
+      pendingVars.push({
+        row: r,
+        parentRef,
+        options: parseAttrPairs(cell, col),
+        price: vPrice > 0 ? vPrice : null,
+        stock: stockRaw === "" ? null : Math.min(1_000_000, Math.max(0, Math.floor(Number(stockRaw) || 0))),
+        sku: cell(col.sku).slice(0, 60) || null,
+      });
+      continue;
+    }
+
     if (!name) {
       skipped++;
       skips.push(`Row ${r}: empty Name.`);
       continue;
     }
     try {
-      let type = get(vals, col.type).toLowerCase() || "simple";
+      let type = typeRaw;
       if (type === "external" || type === "affiliate") type = "affiliate";
-      else if (type === "variable" || type === "variation") type = "variable";
+      else if (type === "variable") type = "variable";
       else if (type === "digital" || type === "downloadable" || type === "virtual") type = "digital";
       else type = "simple";
 
-      const price = Number(get(vals, col.price));
+      let price = Number(cell(col.price));
+      const saleRaw = cell(col.sale);
+      let compare = saleRaw ? Number(saleRaw) : null;
+      // Woo: sale < regular; our compare_price is MRP (higher). Round-trip Ashwa/VN export puts MRP in Sale column.
+      if (compare != null && compare > 0 && price > 0 && compare < price) {
+        const tmp = price; price = compare; compare = tmp;
+      }
       if (!(price > 0)) { skipped++; skips.push(`Row ${r}: invalid price.`); continue; }
-      const saleRaw = get(vals, col.sale);
-      const compare = saleRaw ? Number(saleRaw) : null;
-      const sku = get(vals, col.sku).slice(0, 60) || null;
-      const slugIn = get(vals, col.slug);
+      const compareOut = compare != null && compare > price ? compare : null;
+      const sku = cell(col.sku).slice(0, 60) || null;
+      const slugIn = cell(col.slug);
       let slug = slugify(slugIn || name);
-      const statusRaw = get(vals, col.status) || (get(vals, col.published) === "0" || get(vals, col.published).toLowerCase() === "no" ? "draft" : "active");
+      const statusRaw = cell(col.status) || (cell(col.published) === "0" || cell(col.published).toLowerCase() === "no" ? "draft" : "active");
       const status = statusRaw === "draft" || statusRaw === "archived" ? statusRaw : "active";
-      const featured = ["1", "yes", "true"].includes(get(vals, col.featured).toLowerCase()) ? 1 : 0;
+      const featured = ["1", "yes", "true"].includes(cell(col.featured).toLowerCase()) ? 1 : 0;
       // Woo: "Men > T-Shirts, Women > Kurtis" — create parents + subs, assign first leaf.
-      const catPaths = get(vals, col.categories)
+      const catPaths = cell(col.categories)
         .split(/[|,]/)
         .map((s) => s.trim())
         .filter(Boolean);
@@ -441,88 +514,190 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
         if (id != null && category_id == null) category_id = id;
       }
 
-      const images = await ingestImageList(store, get(vals, col.images), "product", PRODUCT_IMG_MAX, 10, imgCache, imgStats);
-      const videoRaw = get(vals, col.video);
+      const images = await ingestImageList(store, cell(col.images), "product", PRODUCT_IMG_MAX, 10, imgCache, imgStats);
+      const videoRaw = cell(col.video);
       const videoKey = extractCatalogKey(videoRaw);
       const video = videoKey && isCatalogKey(videoKey, store.code, "video") ? videoKey : null;
-      const sizeRaw = get(vals, col.size_chart);
+      const sizeRaw = cell(col.size_chart);
       const size_chart = sizeRaw
         ? await ingestImageRef(store, sizeRaw, "banner", SIZE_CHART_MAX, imgCache, imgStats)
         : null;
-      const digital_files = normalizeDigitalFiles(get(vals, col.digital_files), store.code);
+      const digital_files = normalizeDigitalFiles(cell(col.digital_files), store.code);
 
-      const options: { name: string; values: string[] }[] = [];
-      for (const [nI, vI] of [[col.a1n, col.a1v], [col.a2n, col.a2v], [col.a3n, col.a3v]] as const) {
-        const n = get(vals, nI).slice(0, 30);
-        const values = get(vals, vI).split(",").map((x) => x.trim()).filter(Boolean).slice(0, 30);
-        if (n && values.length) options.push({ name: n, values });
-      }
+      const options = parseAttrPairs(cell, col);
       let product_type = type as "simple" | "variable" | "affiliate" | "digital";
+      // Attributes present → keep as variable (do not wipe Size/Colour like before).
+      if (options.length && product_type !== "affiliate" && product_type !== "digital") product_type = "variable";
       if (product_type === "variable" && !options.length) product_type = "simple";
       if (product_type !== "variable") options.length = 0;
 
-      let variants: { key: string; price: number | null; stock: number | null; sku?: string | null }[] = [];
-      const varRaw = get(vals, col.variants);
+      let variants: XVar[] = [];
+      const varRaw = cell(col.variants);
       if (product_type === "variable" && varRaw) {
         try {
-          const parsed = JSON.parse(varRaw) as typeof variants;
-          if (Array.isArray(parsed)) variants = parsed.filter((v) => v && typeof v.key === "string").slice(0, 200);
+          const parsed = JSON.parse(varRaw) as XVar[];
+          if (Array.isArray(parsed)) {
+            variants = parsed
+              .filter((v) => v && typeof v.key === "string")
+              .map((v) => ({
+                key: String(v.key).slice(0, 200),
+                price: v.price == null || v.price === ("" as unknown) ? null : Number(v.price),
+                stock: v.stock == null || v.stock === ("" as unknown) ? null : Number(v.stock),
+                sku: v.sku ? String(v.sku).slice(0, 60) : null,
+              }))
+              .slice(0, 200);
+          }
         } catch { /* ignore */ }
       }
+      const stockRaw = cell(col.stock);
+      const rowStock = stockRaw === "" ? null : Math.min(1_000_000, Math.max(0, Math.floor(Number(stockRaw) || 0)));
+      // Auto-build every Size×Colour combo with the row's customer price when Meta:variants is blank.
+      if (product_type === "variable" && options.length && !variants.length) {
+        variants = generateVariants(options, price, rowStock);
+      } else if (product_type === "variable" && variants.length) {
+        variants = variants.map((v) => ({
+          ...v,
+          price: v.price != null && Number.isFinite(v.price) && v.price > 0 ? v.price : price,
+        }));
+      }
 
-      const stockRaw = get(vals, col.stock);
-      const stock = product_type === "variable" || product_type === "affiliate" || product_type === "digital" || stockRaw === ""
+      const stock = product_type === "variable" || product_type === "affiliate" || product_type === "digital"
         ? null
-        : Math.min(1_000_000, Math.max(0, Math.floor(Number(stockRaw) || 0)));
-      const lowRaw = get(vals, col.low);
+        : rowStock;
+      const lowRaw = cell(col.low);
       const low_stock = product_type === "affiliate" || lowRaw === "" ? null : Math.min(9999, Math.max(0, Math.floor(Number(lowRaw) || 0)));
-      const gstClass = get(vals, col.gst_class).replace(/[^\w-]/g, "").slice(0, 40) || null;
-      const gstIn = get(vals, col.gst);
+      const gstClass = cell(col.gst_class).replace(/[^\w-]/g, "").slice(0, 40) || null;
+      const gstIn = cell(col.gst);
       const gst_rate = gstClass ? null : (gstIn === "" ? null : Number(gstIn));
       if (gst_rate != null && ![0, 3, 5, 12, 18, 28].includes(gst_rate)) {
         skipped++; skips.push(`Row ${r}: bad GST rate.`); continue;
       }
-      const hsn = get(vals, col.hsn).replace(/\D/g, "").slice(0, 12) || null;
+      const hsn = cell(col.hsn).replace(/\D/g, "").slice(0, 12) || null;
       const dim = (s: string, max: number) => { if (!s) return null; const n = Math.round(Number(s) * 1000) / 1000; return Number.isFinite(n) && n > 0 && n <= max ? n : null; };
-      const box = { w: dim(get(vals, col.weight), 100), l: dim(get(vals, col.length), 300), b: dim(get(vals, col.width), 300), h: dim(get(vals, col.height), 300) };
+      const box = { w: dim(cell(col.weight), 100), l: dim(cell(col.length), 300), b: dim(cell(col.width), 300), h: dim(cell(col.height), 300) };
       const ship_box = product_type === "affiliate" || product_type === "digital" || !Object.values(box).some((v) => v != null) ? null : box;
       const affiliate_url = product_type === "affiliate" ? (() => {
-        const u = get(vals, col.external).slice(0, 500);
+        const u = cell(col.external).slice(0, 500);
         return /^https?:\/\//i.test(u) ? u : null;
       })() : null;
       if (product_type === "affiliate" && !affiliate_url) { skipped++; skips.push(`Row ${r}: affiliate needs External URL.`); continue; }
 
-      const related = get(vals, col.related).split(/[|,]/).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 12);
-      const description = get(vals, col.description).slice(0, 10000) || null;
-      const idRaw = Number(get(vals, col.id));
+      const related = cell(col.related).split(/[|,]/).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 12);
+      const description = cell(col.description).slice(0, 10000) || null;
+      const idRaw = Number(cell(col.id));
       const existing = idRaw > 0
         ? await queryOne<{ id: number }>("SELECT id FROM store_products WHERE store_id=? AND id=?", [store.id, idRaw])
         : sku
           ? await queryOne<{ id: number }>("SELECT id FROM store_products WHERE store_id=? AND sku=? LIMIT 1", [store.id, sku])
           : null;
 
+      let savedId: number | null = null;
       if (existing) {
         await exec(
           "UPDATE store_products SET category_id=?, name=?, description=?, price=?, compare_price=?, gst_rate=?, gst_class=?, hsn=?, ship_box=?, sku=?, stock=?, low_stock=?, images=?, video=?, options=?, variants=?, related=?, status=?, featured=?, product_type=?, affiliate_url=?, size_chart=?, digital_files=? WHERE id=? AND store_id=?",
-          [category_id, name, description, price, compare && compare > price ? compare : null, gst_rate, gstClass, hsn, ship_box ? JSON.stringify(ship_box) : null, sku, stock, low_stock, JSON.stringify(images), video, JSON.stringify(options), JSON.stringify(variants), JSON.stringify(related), status, featured, product_type, affiliate_url, size_chart, digital_files.length ? JSON.stringify(digital_files) : null, existing.id, store.id],
+          [category_id, name, description, price, compareOut, gst_rate, gstClass, hsn, ship_box ? JSON.stringify(ship_box) : null, sku, stock, low_stock, JSON.stringify(images), video, JSON.stringify(options), JSON.stringify(variants), JSON.stringify(related), status, featured, product_type, affiliate_url, size_chart, digital_files.length ? JSON.stringify(digital_files) : null, existing.id, store.id],
         );
         await mergeIntoLibrary(store.id, options).catch(() => {});
         updated++;
+        savedId = existing.id;
       } else {
         if (count >= limit) { skipped++; skips.push(`Row ${r}: plan product limit reached.`); continue; }
         if (await queryOne("SELECT id FROM store_products WHERE store_id=? AND slug=?", [store.id, slug])) {
           slug = `${slug}-${Date.now().toString(36).slice(-5)}`;
         }
-        await exec(
+        const ins = await exec(
           "INSERT INTO store_products (store_id, category_id, name, slug, description, price, compare_price, gst_rate, gst_class, hsn, ship_box, sku, stock, low_stock, images, video, options, variants, related, status, featured, product_type, affiliate_url, size_chart, digital_files) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-          [store.id, category_id, name, slug, description, price, compare && compare > price ? compare : null, gst_rate, gstClass, hsn, ship_box ? JSON.stringify(ship_box) : null, sku, stock, low_stock, JSON.stringify(images), video, JSON.stringify(options), JSON.stringify(variants), JSON.stringify(related), status, featured, product_type, affiliate_url, size_chart, digital_files.length ? JSON.stringify(digital_files) : null],
+          [store.id, category_id, name, slug, description, price, compareOut, gst_rate, gstClass, hsn, ship_box ? JSON.stringify(ship_box) : null, sku, stock, low_stock, JSON.stringify(images), video, JSON.stringify(options), JSON.stringify(variants), JSON.stringify(related), status, featured, product_type, affiliate_url, size_chart, digital_files.length ? JSON.stringify(digital_files) : null],
         );
         await mergeIntoLibrary(store.id, options).catch(() => {});
         created++;
         count++;
+        savedId = Number(ins.insertId);
+      }
+      if (savedId) {
+        byId.set(savedId, savedId);
+        if (idRaw > 0) byId.set(idRaw, savedId);
+        if (sku) bySku.set(sku.toLowerCase(), savedId);
       }
     } catch (e) {
       errors.push(`Row ${r}: ${(e as Error).message}`);
+    }
+  }
+
+  // Attach Woo variation rows onto parents (attributes + customer price + stock + SKU).
+  for (const pv of pendingVars) {
+    try {
+      const ref = pv.parentRef.trim();
+      let parentId = byId.get(Number(ref)) ?? (Number(ref) > 0
+        ? (await queryOne<{ id: number }>("SELECT id FROM store_products WHERE store_id=? AND id=?", [store.id, Number(ref)]))?.id
+        : undefined);
+      if (!parentId) parentId = bySku.get(ref.toLowerCase())
+        ?? (await queryOne<{ id: number }>("SELECT id FROM store_products WHERE store_id=? AND sku=? LIMIT 1", [store.id, ref]))?.id;
+      if (!parentId) {
+        skipped++;
+        skips.push(`Row ${pv.row}: parent "${ref}" not found.`);
+        continue;
+      }
+      const parent = await queryOne<{ id: number; options: unknown; variants: unknown; price: number; product_type: string }>(
+        "SELECT id, options, variants, price, product_type FROM store_products WHERE store_id=? AND id=?",
+        [store.id, parentId],
+      );
+      if (!parent) {
+        skipped++;
+        skips.push(`Row ${pv.row}: parent "${ref}" not found.`);
+        continue;
+      }
+      const options: XOpt[] = (() => {
+        try {
+          const raw = typeof parent.options === "string" ? JSON.parse(parent.options) : parent.options;
+          return Array.isArray(raw) ? raw.filter((o) => o?.name && Array.isArray(o.values)) : [];
+        } catch { return []; }
+      })();
+      for (const o of pv.options) {
+        let hit = options.find((x) => x.name.toLowerCase() === o.name.toLowerCase());
+        if (!hit) {
+          hit = { name: o.name, values: [] };
+          options.push(hit);
+        }
+        for (const v of o.values) {
+          if (!hit.values.some((x) => x.toLowerCase() === v.toLowerCase())) hit.values.push(v);
+        }
+      }
+      const keyParts = (pv.options.length ? pv.options : options).map((o) => {
+        const vals = pv.options.find((x) => x.name.toLowerCase() === o.name.toLowerCase())?.values ?? [];
+        const v = vals[0] ?? o.values[0];
+        return v ? `${o.name}:${v}` : null;
+      }).filter(Boolean) as string[];
+      if (!keyParts.length) {
+        skipped++;
+        skips.push(`Row ${pv.row}: variation missing attribute values.`);
+        continue;
+      }
+      const key = keyParts.join(" / ");
+      let variants: XVar[] = (() => {
+        try {
+          const raw = typeof parent.variants === "string" ? JSON.parse(parent.variants) : parent.variants;
+          return Array.isArray(raw) ? raw.filter((v) => v && typeof v.key === "string") : [];
+        } catch { return []; }
+      })();
+      const next: XVar = {
+        key,
+        price: pv.price != null && pv.price > 0 ? pv.price : (Number(parent.price) > 0 ? Number(parent.price) : null),
+        stock: pv.stock,
+        sku: pv.sku,
+      };
+      const ix = variants.findIndex((v) => v.key === key);
+      if (ix >= 0) variants[ix] = { ...variants[ix]!, ...next };
+      else variants.push(next);
+      variants = variants.slice(0, 200);
+      await exec(
+        "UPDATE store_products SET product_type='variable', options=?, variants=?, stock=NULL WHERE id=? AND store_id=?",
+        [JSON.stringify(options), JSON.stringify(variants), parentId, store.id],
+      );
+      await mergeIntoLibrary(store.id, options).catch(() => {});
+      updated++;
+    } catch (e) {
+      errors.push(`Row ${pv.row}: ${(e as Error).message}`);
     }
   }
 
