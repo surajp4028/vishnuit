@@ -1,18 +1,19 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Check, Download, Eye, Heart, LayoutGrid, Link2, Loader2, Menu, Palette,
-  Plus, RotateCcw, Search, ShoppingBag, Sparkles, Trash2, Upload, UserRound,
+  RotateCcw, Search, ShoppingBag, Sparkles, Upload, UserRound,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, btnDark, btnLight, card, input } from "@/components/store/ui";
 import {
-  APPEAR_HEADER_ICON_OPTS, APPEAR_LOCATIONS_META, appearancePageSources,
+  APPEAR_HEADER_ICON_OPTS,
   defaultAppearFooter, defaultAppearGeneral, defaultAppearHeader, defaultAppearLocations,
-  defaultAppearMenus, emptyAppearance, hydrateAppearance, newMenuItem, syncHeaderBuilder,
-  type AppearMenu, type AppearMenuItem, type StoreAppearance,
+  defaultAppearMenus, emptyAppearance, hydrateAppearance, syncHeaderBuilder,
+  type StoreAppearance,
 } from "@/lib/store-appearance";
+import { AppearanceMenusEditor } from "@/components/seller/appearance-menus";
 
 type Tab = "overview" | "general" | "header" | "menus" | "footer";
 type CatSrc = { name: string; slug: string };
@@ -88,8 +89,6 @@ export function AppearanceEditor({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [elTab, setElTab] = useState<"desk" | "phone">("desk");
-  const [menuId, setMenuId] = useState(a.menus[0]?.id || "menu_primary");
-  const [menuMode, setMenuMode] = useState<"edit" | "locations">("edit");
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -103,21 +102,6 @@ export function AppearanceEditor({
     q.set("tab", t);
     router.replace(`${pathname}?${q.toString()}`, { scroll: false });
   };
-
-  const currentMenu = a.menus.find((m) => m.id === menuId) || a.menus[0];
-  const pageSources = useMemo(() => appearancePageSources(), []);
-  const catSources = useMemo(
-    () => categories.map((c) => ({ type: "category", label: c.name, url: `/shop?c=${encodeURIComponent(c.slug)}`, ref: `cat:${c.slug}` })),
-    [categories],
-  );
-  const postSources = useMemo(
-    () => posts.slice(0, 40).map((p) => ({ type: "custom", label: p.title, url: `/news/${encodeURIComponent(p.slug)}`, ref: `post:${p.slug}` })),
-    [posts],
-  );
-  const prodSources = useMemo(
-    () => products.slice(0, 40).map((p) => ({ type: "custom", label: p.name, url: `/p/${encodeURIComponent(p.slug)}`, ref: `prod:${p.slug}` })),
-    [products],
-  );
 
   const setHeader = (x: Partial<StoreAppearance["header"]>) =>
     setA((p) => ({ ...p, header: syncHeaderBuilder({ ...p.header, ...x }) }));
@@ -168,28 +152,6 @@ export function AppearanceEditor({
       }
     };
     reader.readAsText(file);
-  }
-
-  function setMenuItems(items: AppearMenuItem[]) {
-    setA((p) => ({ ...p, menus: p.menus.map((m) => (m.id === currentMenu?.id ? { ...m, items } : m)) }));
-  }
-
-  function addMenu(name: string) {
-    const id = `menu_${Math.random().toString(36).slice(2, 8)}`;
-    const m: AppearMenu = { id, name: name || "New menu", items: [] };
-    setA((p) => ({ ...p, menus: [...p.menus, m] }));
-    setMenuId(id);
-  }
-
-  function deleteMenu(id: string) {
-    setA((p) => {
-      const menus = p.menus.filter((m) => m.id !== id);
-      const locations = { ...p.locations };
-      for (const k of Object.keys(locations) as (keyof typeof locations)[]) {
-        if (locations[k] === id) locations[k] = null;
-      }
-      return { ...p, menus: menus.length ? menus : defaultAppearMenus(), locations };
-    });
   }
 
   const h = a.header;
@@ -420,94 +382,14 @@ export function AppearanceEditor({
       )}
 
       {tab === "menus" && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setMenuMode("edit")} className={cn("rounded-full px-3.5 py-1.5 text-[12px] font-bold", menuMode === "edit" ? "bg-foreground text-background" : "border border-border")}>Edit menu</button>
-            <button type="button" onClick={() => setMenuMode("locations")} className={cn("rounded-full px-3.5 py-1.5 text-[12px] font-bold", menuMode === "locations" ? "bg-foreground text-background" : "border border-border")}>Locations</button>
-          </div>
-          {menuMode === "locations" ? (
-            <Section icon={Link2} title="Menu locations" sub="Assign menus to header, drawer and footer.">
-              {APPEAR_LOCATIONS_META.map((loc) => (
-                <label key={loc.key} className="block text-[12px] font-semibold">
-                  {loc.label}<span className="ml-2 font-normal text-muted">{loc.hint}</span>
-                  <select className={cn(input, "mt-1")} value={a.locations[loc.key] || ""} onChange={(e) => setA((p) => ({ ...p, locations: { ...p.locations, [loc.key]: e.target.value || null } }))}>
-                    <option value="">— None —</option>
-                    {a.menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                  </select>
-                </label>
-              ))}
-            </Section>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <select className={cn(input, "max-w-xs")} value={currentMenu?.id} onChange={(e) => setMenuId(e.target.value)}>
-                  {a.menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
-                <button type="button" onClick={() => addMenu(`Menu ${a.menus.length + 1}`)} className={cn(btnLight, "!px-3 !py-2 text-[12px]")}><Plus className="size-3.5" /> New menu</button>
-                {currentMenu && !currentMenu.is_default && (
-                  <button type="button" onClick={() => deleteMenu(currentMenu.id)} className={cn(btnLight, "!px-3 !py-2 text-[12px] text-red-600")}><Trash2 className="size-3.5" /> Delete</button>
-                )}
-              </div>
-              <Section icon={Menu} title={currentMenu?.name || "Menu"} sub="Add pages, categories, news posts or custom links.">
-                <p className="text-[11px] font-bold tracking-wide text-muted uppercase">Pages</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {pageSources.map((s) => (
-                    <button key={s.ref} type="button" onClick={() => setMenuItems([...(currentMenu?.items || []), newMenuItem({ type: s.type, label: s.label, url: s.url, ref: s.ref })])} className="rounded-full border border-border px-2.5 py-1 text-[11px] font-semibold hover:border-foreground/40">
-                      + {s.label}
-                    </button>
-                  ))}
-                  <button type="button" onClick={() => setMenuItems([...(currentMenu?.items || []), newMenuItem({ label: "Custom", url: "/" })])} className="rounded-full border border-dashed border-border px-2.5 py-1 text-[11px] font-semibold">+ Custom</button>
-                </div>
-                {catSources.length > 0 && (
-                  <>
-                    <p className="pt-1 text-[11px] font-bold tracking-wide text-muted uppercase">Categories</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {catSources.slice(0, 20).map((s) => (
-                        <button key={s.ref} type="button" onClick={() => setMenuItems([...(currentMenu?.items || []), newMenuItem({ type: s.type, label: s.label, url: s.url, ref: s.ref })])} className="rounded-full border border-border px-2.5 py-1 text-[11px] font-semibold hover:border-foreground/40">
-                          + {s.label}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-                {prodSources.length > 0 && (
-                  <>
-                    <p className="pt-1 text-[11px] font-bold tracking-wide text-muted uppercase">Products</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {prodSources.map((s) => (
-                        <button key={s.ref} type="button" onClick={() => setMenuItems([...(currentMenu?.items || []), newMenuItem({ type: s.type, label: s.label, url: s.url, ref: s.ref })])} className="rounded-full border border-border px-2.5 py-1 text-[11px] font-semibold hover:border-foreground/40">
-                          + {s.label}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-                {postSources.length > 0 && (
-                  <>
-                    <p className="pt-1 text-[11px] font-bold tracking-wide text-muted uppercase">Blog &amp; News</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {postSources.map((s) => (
-                        <button key={s.ref} type="button" onClick={() => setMenuItems([...(currentMenu?.items || []), newMenuItem({ type: s.type, label: s.label, url: s.url, ref: s.ref })])} className="rounded-full border border-border px-2.5 py-1 text-[11px] font-semibold hover:border-foreground/40">
-                          + {s.label}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-                <ul className="divide-y divide-border rounded-xl border border-border">
-                  {(currentMenu?.items || []).map((it, i) => (
-                    <li key={it.id} className="flex flex-wrap items-center gap-2 p-2.5">
-                      <input className={cn(input, "!rounded-xl !px-3 !py-2 text-[13px] sm:max-w-[160px]")} value={it.label} onChange={(e) => setMenuItems((currentMenu?.items || []).map((x, j) => j === i ? { ...x, label: e.target.value } : x))} />
-                      <input className={cn(input, "!rounded-xl !px-3 !py-2 text-[13px] flex-1")} value={it.url} onChange={(e) => setMenuItems((currentMenu?.items || []).map((x, j) => j === i ? { ...x, url: e.target.value } : x))} />
-                      <button type="button" aria-label="Remove" onClick={() => setMenuItems((currentMenu?.items || []).filter((_, j) => j !== i))} className="grid size-9 place-items-center rounded-full text-muted hover:bg-red-500/10 hover:text-red-600"><Trash2 className="size-4" /></button>
-                    </li>
-                  ))}
-                  {!(currentMenu?.items || []).length && <li className="px-3 py-4 text-sm text-muted">No items yet — tap a source above.</li>}
-                </ul>
-              </Section>
-            </>
-          )}
-        </div>
+        <AppearanceMenusEditor
+          appearance={a}
+          setAppearance={setA}
+          categories={categories}
+          posts={posts}
+          products={products}
+          onDirty={() => setMsg(null)}
+        />
       )}
 
       {tab === "footer" && (
