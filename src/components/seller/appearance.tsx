@@ -14,6 +14,7 @@ import {
   type StoreAppearance,
 } from "@/lib/store-appearance";
 import { AppearanceMenusEditor } from "@/components/seller/appearance-menus";
+import { AppearanceGeneralEditor } from "@/components/seller/appearance-general";
 
 type Tab = "overview" | "general" | "header" | "menus" | "footer";
 type CatSrc = { name: string; slug: string };
@@ -26,12 +27,6 @@ const TABS: { k: Tab; label: string; icon: typeof Palette }[] = [
   { k: "header", label: "Header", icon: Eye },
   { k: "menus", label: "Menus", icon: Menu },
   { k: "footer", label: "Footer", icon: Link2 },
-];
-
-const LOOKS = [
-  { k: "sharp" as const, name: "Sharp", like: "Bold · Snitch / Zara" },
-  { k: "minimal" as const, name: "Minimal", like: "Clean · Myntra" },
-  { k: "soft" as const, name: "Soft", like: "Rounded · gifts" },
 ];
 
 function Toggle({ on, onChange, label, sub }: { on: boolean; onChange: (v: boolean) => void; label: string; sub?: string }) {
@@ -89,6 +84,7 @@ export function AppearanceEditor({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [elTab, setElTab] = useState<"desk" | "phone">("desk");
+  const [headerVp, setHeaderVp] = useState<"desk" | "mob">("desk");
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -231,153 +227,151 @@ export function AppearanceEditor({
       )}
 
       {tab === "general" && (
-        <div className="space-y-3">
-          <Section icon={Palette} title="Design style" sub="Shapes cards and buttons across the store.">
-            <div className="grid gap-2 sm:grid-cols-3">
-              {LOOKS.map((l) => (
-                <button key={l.k} type="button" onClick={() => setGeneral({ look: l.k })} className={cn("rounded-xl border-2 p-3 text-left", g.look === l.k ? "border-foreground" : "border-border")}>
-                  <p className="text-[13px] font-bold">{l.name}</p>
-                  <p className="text-[11px] text-muted">{l.like}</p>
-                </button>
-              ))}
-            </div>
-          </Section>
-          <Section icon={Sparkles} title="Brand colors" sub="Primary drives accents on the live store.">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {(["primary", "secondary", "tertiary", "background", "foreground", "muted", "border", "card", "success", "danger"] as const).map((k) => (
-                <label key={k} className="rounded-xl border border-border p-2.5">
-                  <span className="mb-1.5 block text-[11px] font-bold capitalize text-muted">{k}</span>
-                  <input type="color" value={g.colors[k]} onChange={(e) => setGeneral({ colors: { ...g.colors, [k]: e.target.value } })} className="h-9 w-full cursor-pointer rounded-lg border border-border bg-transparent" />
-                </label>
-              ))}
-            </div>
-          </Section>
-          <Section icon={LayoutGrid} title="Type & chrome" sub="Fonts, button radius, content width.">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-[12px] font-semibold">Heading font
-                <select className={cn(input, "mt-1")} value={g.fonts.display} onChange={(e) => setGeneral({ fonts: { ...g.fonts, display: e.target.value as "jakarta" | "inter" | "serif" } })}>
-                  <option value="jakarta">Plus Jakarta</option><option value="inter">Inter</option><option value="serif">Serif</option>
-                </select>
-              </label>
-              <label className="block text-[12px] font-semibold">Body font
-                <select className={cn(input, "mt-1")} value={g.fonts.body} onChange={(e) => setGeneral({ fonts: { ...g.fonts, body: e.target.value as "inter" | "jakarta" } })}>
-                  <option value="inter">Inter</option><option value="jakarta">Plus Jakarta</option>
-                </select>
-              </label>
-              <label className="block text-[12px] font-semibold">Button radius
-                <select className={cn(input, "mt-1")} value={g.button_radius} onChange={(e) => setGeneral({ button_radius: e.target.value as StoreAppearance["general"]["button_radius"] })}>
-                  <option value="auto">Auto (follow look)</option><option value="pill">Pill</option><option value="soft">Soft</option><option value="sharp">Sharp</option>
-                </select>
-              </label>
-              <label className="block text-[12px] font-semibold">Content width (px)
-                <input type="number" min={960} max={1600} className={cn(input, "mt-1")} value={g.content_width} onChange={(e) => setGeneral({ content_width: Number(e.target.value) || 1280 })} />
-              </label>
-            </div>
-            <Toggle on={g.link_underline} onChange={(v) => setGeneral({ link_underline: v })} label="Underline links on hover" />
-            <div className="grid gap-2 sm:grid-cols-2">
-              {(["h1", "h2", "h3", "h4", "p", "small"] as const).map((k) => (
-                <label key={k} className="rounded-xl border border-border p-2.5 text-[12px] font-semibold">
-                  {k.toUpperCase()} size
-                  <input type="number" min={10} max={72} className={cn(input, "mt-1")} value={g.type[k].size} onChange={(e) => setGeneral({ type: { ...g.type, [k]: { ...g.type[k], size: Number(e.target.value) || g.type[k].size } } })} />
-                </label>
-              ))}
-            </div>
-          </Section>
-        </div>
+        <AppearanceGeneralEditor
+          general={g}
+          setGeneral={setGeneral}
+          storeName={storeName}
+          storeUrl={storeUrl}
+        />
       )}
 
       {tab === "header" && (
-        <div className="space-y-3">
-          <Section icon={LayoutGrid} title="Layout" sub="Where the logo and menu sit in the bar.">
-            <div className="grid grid-cols-3 gap-2">
-              {([["logo_left", "Logo left", "Logo · Menu · Icons"], ["logo_center", "Logo center", "Menu under logo"], ["compact", "Compact", "Tighter bar"]] as const).map(([k, t, d]) => (
-                <button key={k} type="button" onClick={() => setHeader({ layout: k })} className={cn("rounded-xl border-2 p-2.5 text-left", h.layout === k ? "border-foreground bg-foreground/5" : "border-border")}>
-                  <p className="text-[13px] font-bold">{t}</p><p className="text-xs text-muted">{d}</p>
-                </button>
-              ))}
-            </div>
-          </Section>
-          <Section icon={Eye} title="Visible" sub="Separate Desk vs Phone chrome.">
-            <div className="mb-2 inline-flex rounded-lg border border-border p-0.5 text-[11px] font-bold">
-              {(["desk", "phone"] as const).map((k) => (
-                <button key={k} type="button" onClick={() => setElTab(k)} className={cn("rounded-md px-2.5 py-0.5 capitalize", elTab === k ? "bg-foreground text-background" : "text-muted")}>{k}</button>
-              ))}
-            </div>
-            {elTab === "desk" ? (
-              <div className="grid grid-cols-2 gap-2">
-                <Toggle on={h.search !== "hidden"} onChange={(v) => setHeader({ search: v ? (h.search === "hidden" ? "expanded" : h.search) : "hidden" })} label="Search" sub="Find products" />
-                <Toggle on={h.show_account} onChange={(v) => setHeader({ show_account: v })} label="Account" sub="Login / profile" />
-                <Toggle on={h.show_wishlist} onChange={(v) => setHeader({ show_wishlist: v })} label="Wishlist" sub="Saved heart" />
-                <Toggle on={h.show_cart} onChange={(v) => setHeader({ show_cart: v })} label="Bag / Cart" sub="Checkout drawer" />
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2">
-                <Toggle on={h.mobile.show_search} onChange={(v) => setHeader({ mobile: { ...h.mobile, show_search: v } })} label="Search" sub="Mobile search" />
-                <Toggle on={h.mobile.show_account} onChange={(v) => setHeader({ mobile: { ...h.mobile, show_account: v } })} label="Account" sub="Login icon" />
-                <Toggle on={h.mobile.show_wishlist} onChange={(v) => setHeader({ mobile: { ...h.mobile, show_wishlist: v } })} label="Wishlist" sub="Heart icon" />
-                <Toggle on={h.mobile.show_cart} onChange={(v) => setHeader({ mobile: { ...h.mobile, show_cart: v } })} label="Bag / Cart" sub="Bag button" />
-              </div>
-            )}
-            {h.search !== "hidden" && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-[13px] font-semibold text-muted">Desk search</span>
-                {([["expanded", "Full bar"], ["icon", "Icon only"]] as const).map(([k, lab]) => (
-                  <button key={k} type="button" onClick={() => setHeader({ search: k })} className={cn("rounded-full border px-3 py-1.5 text-[13px] font-semibold", h.search === k ? "border-foreground" : "border-border")}>{lab}</button>
+        <div className="grid items-start gap-3.5 min-[980px]:grid-cols-[minmax(0,1fr)_minmax(16rem,18rem)]">
+          <div className="min-w-0 space-y-2.5">
+            <Section icon={LayoutGrid} title="Layout" sub="Where the logo and menu sit in the bar.">
+              <div className="grid grid-cols-3 gap-2">
+                {([["logo_left", "Logo left", "Logo · Menu · Icons"], ["logo_center", "Logo center", "Menu under logo"], ["compact", "Compact", "Tighter bar"]] as const).map(([k, t, d]) => (
+                  <button key={k} type="button" onClick={() => setHeader({ layout: k })} className={cn("rounded-xl border-2 p-2.5 text-left", h.layout === k ? "border-foreground bg-foreground/5" : "border-border")}>
+                    <p className="text-[13px] font-bold">{t}</p><p className="text-xs text-muted">{d}</p>
+                  </button>
                 ))}
               </div>
-            )}
-          </Section>
-          <Section icon={Sparkles} title="Icons" sub="Same picker style as Ashwa — 2 columns.">
-            <div className="grid gap-2 sm:grid-cols-2">
-              {([["cart", "Bag / Cart"], ["wishlist", "Wishlist"], ["account", "Account"], ["search", "Search"]] as const).map(([slot, title]) => (
-                <div key={slot} className="rounded-xl border border-border p-2.5">
-                  <p className="mb-2 text-[13px] font-bold">{title}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {APPEAR_HEADER_ICON_OPTS[slot].map((ic) => (
-                      <button key={ic} type="button" aria-label={ic} onClick={() => setHeader({ icons: { ...h.icons, [slot]: ic } })} className={cn("grid size-9 place-items-center rounded-xl border", h.icons[slot] === ic ? "border-foreground bg-foreground text-background" : "border-border text-muted")}>
-                        <IconGlyph name={ic} />
-                      </button>
-                    ))}
-                  </div>
+            </Section>
+            <Section icon={Eye} title="Visible" sub="Separate Desk vs Phone chrome.">
+              <div className="mb-2 inline-flex rounded-lg border border-border p-0.5 text-[11px] font-bold">
+                {(["desk", "phone"] as const).map((k) => (
+                  <button key={k} type="button" onClick={() => setElTab(k)} className={cn("rounded-md px-2.5 py-0.5 capitalize", elTab === k ? "bg-foreground text-background" : "text-muted")}>{k}</button>
+                ))}
+              </div>
+              {elTab === "desk" ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <Toggle on={h.search !== "hidden"} onChange={(v) => setHeader({ search: v ? (h.search === "hidden" ? "expanded" : h.search) : "hidden" })} label="Search" sub="Find products" />
+                  <Toggle on={h.show_account} onChange={(v) => setHeader({ show_account: v })} label="Account" sub="Login / profile" />
+                  <Toggle on={h.show_wishlist} onChange={(v) => setHeader({ show_wishlist: v })} label="Wishlist" sub="Saved heart" />
+                  <Toggle on={h.show_cart} onChange={(v) => setHeader({ show_cart: v })} label="Bag / Cart" sub="Checkout drawer" />
                 </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Toggle on={h.cart_show_count} onChange={(v) => setHeader({ cart_show_count: v })} label="Cart count badge" />
-              <Toggle on={h.cart_show_label} onChange={(v) => setHeader({ cart_show_label: v })} label="“Cart” label" />
-            </div>
-          </Section>
-          <Section icon={Heart} title="Wishlist badges" sub="Count and label next to the heart.">
-            <div className="grid grid-cols-2 gap-2">
-              <Toggle on={h.wishlist_show_count} onChange={(v) => setHeader({ wishlist_show_count: v })} label="Count badge" />
-              <Toggle on={h.wishlist_show_label} onChange={(v) => setHeader({ wishlist_show_label: v })} label="“Wishlist” label" />
-            </div>
-          </Section>
-          <Section icon={Menu} title="Menu & size" sub="Which menu feeds the header, and logo width.">
-            <label className="block text-[12px] font-semibold">Main menu
-              <select className={cn(input, "mt-1")} value={a.locations.primary || ""} onChange={(e) => setA((p) => ({ ...p, locations: { ...p.locations, primary: e.target.value || null, mobile: e.target.value || null } }))}>
-                <option value="">— None —</option>
-                {a.menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
-            </label>
-            <label className="block text-[12px] font-semibold">Logo width ({h.logo_width}px)
-              <input type="range" min={90} max={180} value={h.logo_width} onChange={(e) => setHeader({ logo_width: Number(e.target.value) })} className="mt-2 w-full" />
-            </label>
-            <Toggle on={h.sticky} onChange={(v) => setHeader({ sticky: v })} label="Sticky header" sub="Stays on top while scrolling" />
-            {/* live-ish preview strip */}
-            <div className="overflow-hidden rounded-xl border border-border bg-background">
-              <div className="flex h-12 items-center gap-3 px-3">
-                {logo ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={logo} alt="" style={{ maxWidth: h.logo_width * 0.55 }} className="h-7 w-auto object-contain" /> : <span className="truncate text-sm font-bold">{storeName}</span>}
-                <span className="hidden text-[11px] font-semibold text-muted sm:inline">Menu</span>
-                <span className="ml-auto flex items-center gap-1.5">
-                  {h.search !== "hidden" && <IconGlyph name={h.icons.search} className="size-4 text-muted" />}
-                  {h.show_account && <IconGlyph name={h.icons.account} className="size-4 text-muted" />}
-                  {h.show_wishlist && <span className="relative"><IconGlyph name={h.icons.wishlist} className="size-4 text-muted" />{h.wishlist_show_count && <span className="absolute -top-1 -right-1 size-2 rounded-full bg-[#ff3f6c]" />}</span>}
-                  {h.show_cart && <span className="relative"><IconGlyph name={h.icons.cart} className="size-4 text-muted" />{h.cart_show_count && <span className="absolute -top-1 -right-1 size-2 rounded-full bg-[#ff3f6c]" />}</span>}
-                </span>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <Toggle on={h.mobile.show_search} onChange={(v) => setHeader({ mobile: { ...h.mobile, show_search: v } })} label="Search" sub="Mobile search" />
+                  <Toggle on={h.mobile.show_account} onChange={(v) => setHeader({ mobile: { ...h.mobile, show_account: v } })} label="Account" sub="Login icon" />
+                  <Toggle on={h.mobile.show_wishlist} onChange={(v) => setHeader({ mobile: { ...h.mobile, show_wishlist: v } })} label="Wishlist" sub="Heart icon" />
+                  <Toggle on={h.mobile.show_cart} onChange={(v) => setHeader({ mobile: { ...h.mobile, show_cart: v } })} label="Bag / Cart" sub="Bag button" />
+                </div>
+              )}
+              {elTab === "desk" && h.search !== "hidden" && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-[13px] font-semibold text-muted">Desk search</span>
+                  {([["expanded", "Full bar"], ["icon", "Icon only"]] as const).map(([k, lab]) => (
+                    <button key={k} type="button" onClick={() => setHeader({ search: k })} className={cn("rounded-full border px-3 py-1.5 text-[13px] font-semibold", h.search === k ? "border-foreground" : "border-border")}>{lab}</button>
+                  ))}
+                </div>
+              )}
+            </Section>
+            <Section icon={Sparkles} title="Icons" sub="Same picker style as Ashwa — 2 columns.">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {([["cart", "Bag / Cart"], ["wishlist", "Wishlist"], ["account", "Account"], ["search", "Search"]] as const).map(([slot, title]) => (
+                  <div key={slot} className="rounded-xl border border-border p-2.5">
+                    <p className="mb-2 text-[13px] font-bold">{title}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {APPEAR_HEADER_ICON_OPTS[slot].map((ic) => (
+                        <button key={ic} type="button" aria-label={ic} onClick={() => setHeader({ icons: { ...h.icons, [slot]: ic } })} className={cn("grid size-9 place-items-center rounded-xl border", h.icons[slot] === ic ? "border-foreground bg-foreground text-background" : "border-border text-muted")}>
+                          <IconGlyph name={ic} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Toggle on={h.cart_show_count} onChange={(v) => setHeader({ cart_show_count: v })} label="Cart count badge" />
+                <Toggle on={h.cart_show_label} onChange={(v) => setHeader({ cart_show_label: v })} label="“Cart” label" />
+              </div>
+            </Section>
+            <Section icon={Heart} title="Wishlist badges" sub="Count and label next to the heart.">
+              <div className="grid grid-cols-2 gap-2">
+                <Toggle on={h.wishlist_show_count} onChange={(v) => setHeader({ wishlist_show_count: v })} label="Count badge" />
+                <Toggle on={h.wishlist_show_label} onChange={(v) => setHeader({ wishlist_show_label: v })} label="“Wishlist” label" />
+              </div>
+            </Section>
+            <Section icon={Menu} title="Menu & size" sub="Which menu feeds the header, and logo width.">
+              <label className="block text-[12px] font-semibold">Main menu
+                <select className={cn(input, "mt-1")} value={a.locations.primary || ""} onChange={(e) => setA((p) => ({ ...p, locations: { ...p.locations, primary: e.target.value || null, mobile: e.target.value || null } }))}>
+                  <option value="">— None —</option>
+                  {a.menus.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </label>
+              <button type="button" onClick={() => pick("menus")} className="text-sm font-semibold text-muted hover:text-foreground hover:underline">Edit menu links →</button>
+              <label className="block text-[12px] font-semibold">Logo width — {h.logo_width}px
+                <input type="range" min={90} max={180} value={h.logo_width} onChange={(e) => setHeader({ logo_width: Number(e.target.value) })} className="mt-2 w-full" />
+              </label>
+              <Toggle on={h.sticky} onChange={(v) => setHeader({ sticky: v })} label="Sticky on scroll" sub="Header stays while browsing" />
+            </Section>
+          </div>
+
+          <aside className={cn(card, "sticky top-20 self-start overflow-hidden")}>
+            <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
+              <div>
+                <p className="text-[13px] font-bold">Preview</p>
+                <p className="text-[11px] text-muted">Desk / Phone</p>
+              </div>
+              <div className="inline-flex rounded-lg border border-border p-0.5 text-[11px] font-bold">
+                <button type="button" onClick={() => setHeaderVp("desk")} className={cn("rounded-md px-2 py-0.5", headerVp === "desk" ? "bg-foreground text-background" : "text-muted")}>Desk</button>
+                <button type="button" onClick={() => setHeaderVp("mob")} className={cn("rounded-md px-2 py-0.5", headerVp === "mob" ? "bg-foreground text-background" : "text-muted")}>Phone</button>
               </div>
             </div>
-          </Section>
+            <div className="bg-foreground/5 p-3">
+              <div className={cn("mx-auto overflow-hidden rounded-xl border border-border bg-card shadow-lg transition-all", headerVp === "mob" ? "max-w-[220px]" : "max-w-full")}>
+                <div className="flex h-6 items-center gap-1 border-b border-border bg-foreground/5 px-2.5">
+                  <span className="size-1.5 rounded-full bg-red-500" /><span className="size-1.5 rounded-full bg-amber-400" /><span className="size-1.5 rounded-full bg-emerald-500" />
+                </div>
+                <div className={cn("flex items-center gap-2 border-b border-border bg-card px-2.5", h.layout === "logo_center" ? "flex-col py-2" : "h-12", h.layout === "compact" && "h-10")}>
+                  <div className={cn("flex min-w-0 items-center gap-2", h.layout === "logo_center" ? "w-full justify-center" : "")}>
+                    {logo ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={logo} alt="" style={{ maxWidth: Math.round(h.logo_width * (headerVp === "mob" ? 0.45 : 0.55)) }} className="h-6 w-auto object-contain" /> : <span className="truncate text-[12px] font-bold">{storeName}</span>}
+                  </div>
+                  {headerVp === "desk" && h.layout !== "logo_center" && (
+                    <span className="hidden truncate text-[10px] font-semibold text-muted sm:inline">
+                      {(a.menus.find((m) => m.id === a.locations.primary)?.items || []).slice(0, 3).map((it) => it.label).join(" · ") || "Menu"}
+                    </span>
+                  )}
+                  <span className={cn("ml-auto flex items-center gap-1.5", h.layout === "logo_center" && "w-full justify-end")}>
+                    {(headerVp === "desk" ? h.search !== "hidden" : h.mobile.show_search) && <IconGlyph name={h.icons.search} className="size-3.5 text-muted" />}
+                    {(headerVp === "desk" ? h.show_account : h.mobile.show_account) && <IconGlyph name={h.icons.account} className="size-3.5 text-muted" />}
+                    {(headerVp === "desk" ? h.show_wishlist : h.mobile.show_wishlist) && (
+                      <span className="relative"><IconGlyph name={h.icons.wishlist} className="size-3.5 text-muted" />{h.wishlist_show_count && <span className="absolute -top-1 -right-1 size-1.5 rounded-full bg-[#ff3f6c]" />}</span>
+                    )}
+                    {(headerVp === "desk" ? h.show_cart : h.mobile.show_cart) && (
+                      <span className="relative inline-flex items-center gap-0.5">
+                        <IconGlyph name={h.icons.cart} className="size-3.5 text-muted" />
+                        {h.cart_show_label && headerVp === "desk" && <span className="text-[9px] font-bold">Cart</span>}
+                        {h.cart_show_count && <span className="absolute -top-1 -right-1 size-1.5 rounded-full bg-[#ff3f6c]" />}
+                      </span>
+                    )}
+                    {headerVp === "mob" && <Menu className="size-3.5 text-muted" />}
+                  </span>
+                </div>
+                <div className="bg-foreground/5 p-3">
+                  <div className="mb-2 h-2 w-24 rounded bg-foreground/10" />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="aspect-[3/4] rounded-xl bg-card shadow-sm" />
+                    <div className="aspect-[3/4] rounded-xl bg-card shadow-sm" />
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="border-t border-border px-3 py-2.5">
+              <a href={storeUrl} target="_blank" rel="noopener" className={cn(btnLight, "w-full !py-1.5 text-[12px]")}>Open store</a>
+            </div>
+          </aside>
         </div>
       )}
 

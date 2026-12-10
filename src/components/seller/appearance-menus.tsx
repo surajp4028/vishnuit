@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, Eye, FileText, LayoutGrid, Menu, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Eye, FileText, LayoutGrid, Menu, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { btnDark, btnLight, input } from "@/components/store/ui";
 import {
@@ -339,7 +339,7 @@ export function AppearanceMenusEditor({
             </select>
             <button type="button" onClick={() => setCreateOpen(true)} className={cn(btnLight, "!py-1.5 text-[12px]")}><Plus className="size-3.5" /> New</button>
             {appearance.menus.length > 1 && current && (
-              <button type="button" onClick={deleteMenu} className="inline-flex items-center rounded-full px-2.5 py-1.5 text-[12px] font-semibold text-red-600 hover:bg-red-50"><Trash2 className="size-3.5" /></button>
+              <button type="button" onClick={deleteMenu} className="inline-flex items-center rounded-full px-2.5 py-1.5 text-[12px] font-semibold text-red-600 hover:bg-red-50">Delete</button>
             )}
           </div>
 
