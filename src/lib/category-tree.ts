@@ -14,5 +14,18 @@ export function flattenTree<T extends TreeCat>(cats: T[]): (T & { depth: 0 | 1; 
   return out;
 }
 
-/** A category plus all its sub-category ids (for filtering products). */
-export const withChildren = (cats: TreeCat[], id: number) => [id, ...cats.filter((c) => c.parent_id === id).map((c) => c.id)];
+/** A category plus all descendant sub-category ids (for filtering / mega-menu picks). */
+export function withChildren(cats: TreeCat[], id: number): number[] {
+  const out = [id];
+  const queue = [id];
+  while (queue.length) {
+    const pid = queue.shift()!;
+    for (const c of cats) {
+      if (c.parent_id === pid && !out.includes(c.id)) {
+        out.push(c.id);
+        queue.push(c.id);
+      }
+    }
+  }
+  return out;
+}

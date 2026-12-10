@@ -42,8 +42,11 @@ export default async function StoreLayout({ children, params }: { children: Reac
   const pickOf = (p: (typeof products)[number]): MenuPick => ({ name: p.name, slug: p.slug, price: p.price, compare: p.compare_price, image: imgUrl(p.images[0]) });
   const shown = new Set<number>();
   const cats = all.filter((c) => c.depth === 0).map((c) => {
+    // Include products tagged on any subcategory (and nested children), not only the parent.
     const ids = withChildren(rawCats, c.id);
-    const picks = products.filter((p) => p.category_id != null && ids.includes(p.category_id) && p.images.length).slice(0, 2);
+    const inCat = products.filter((p) => p.category_id != null && ids.includes(p.category_id));
+    const withImg = inCat.filter((p) => p.images.length);
+    const picks = (withImg.length ? withImg : inCat).slice(0, 2);
     picks.forEach((p) => shown.add(p.id));
     return { name: c.name, slug: c.slug, children: all.filter((k) => k.parent_id === c.id).map((k) => ({ name: k.name, slug: k.slug })), picks: picks.map(pickOf) };
   });
