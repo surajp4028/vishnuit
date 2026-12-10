@@ -720,18 +720,34 @@ function ProductEditor({ initial, copyFrom, categories, setCategories, attribute
   );
 }
 
-/** Pick up to 12 other products of the store to show as related. */
+/** Pick up to 12 other products — in-flow suggestions (not clipped by panel overflow). */
 function RelatedPicker({ value, onChange, all }: { value: number[]; onChange: (v: number[]) => void; all: P[] }) {
   const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const picked = value.map((id) => all.find((p) => p.id === id)).filter((p): p is P => !!p);
-  const hits = q.trim() ? all.filter((p) => !value.includes(p.id) && (p.name + " " + (p.sku ?? "")).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6) : [];
-  const thumb = (p: P) => (p.images[0] ? <img src={imgUrl(p.images[0])!} alt="" className="size-10 shrink-0 rounded-lg object-cover" /> : <span className="size-10 shrink-0 rounded-lg bg-foreground/5" />);
+  const pool = all.filter((p) => !value.includes(p.id));
+  const needle = q.trim().toLowerCase();
+  const hits = (needle
+    ? pool.filter((p) => (p.name + " " + (p.sku ?? "")).toLowerCase().includes(needle))
+    : pool
+  ).slice(0, 8);
+  const thumb = (p: P) => (p.images[0] ? <img src={imgUrl(p.images[0])!} alt="" className="size-10 shrink-0 rounded-none object-cover" /> : <span className="size-10 shrink-0 rounded-none bg-foreground/5" />);
+
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, []);
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" ref={wrapRef}>
       {picked.length > 0 && (
         <div className="grid gap-2 sm:grid-cols-2">
           {picked.map((p) => (
-            <div key={p.id} className="flex items-center gap-2.5 rounded-2xl border border-border p-1.5 pr-2">
+            <div key={p.id} className="flex items-center gap-2.5 rounded-xl border border-border p-1.5 pr-2">
               {thumb(p)}
               <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold">{p.name}</span><span className="text-[11px] text-muted">{inr(p.price)}</span></span>
               <button type="button" onClick={() => onChange(value.filter((i) => i !== p.id))} aria-label={`Remove ${p.name}`} className="grid size-8 place-items-center rounded-full text-muted hover:bg-foreground/5 hover:text-foreground"><X className="size-4" /></button>
@@ -740,19 +756,39 @@ function RelatedPicker({ value, onChange, all }: { value: number[]; onChange: (v
         </div>
       )}
       {value.length < 12 && (
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={all.length ? "Search your products to add…" : "Add more products first"} disabled={!all.length} className={cn(input, "pl-10")} />
-          {hits.length > 0 && (
-            <div className="absolute inset-x-0 top-full z-10 mt-1.5 overflow-hidden rounded-2xl border border-border bg-background shadow-xl">
+        <div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted" />
+            <input
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+              onFocus={() => setOpen(true)}
+              autoComplete="off"
+              placeholder={all.length ? "Search your products to add…" : "Add more products first"}
+              disabled={!all.length}
+              className={cn(input, "pl-10")}
+            />
+          </div>
+          {open && all.length > 0 && hits.length > 0 && (
+            <div className="mt-1.5 max-h-56 overflow-y-auto rounded-xl border border-border bg-background shadow-sm" role="listbox">
+              {!needle && <p className="border-b border-border px-3 py-1.5 text-[11px] font-semibold tracking-wide text-muted uppercase">Suggestions</p>}
               {hits.map((p) => (
-                <button type="button" key={p.id} onClick={() => { onChange([...value, p.id]); setQ(""); }} className="flex w-full items-center gap-2.5 px-2 py-1.5 text-left hover:bg-foreground/5">
-                  {thumb(p)}<span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{p.name}</span><span className="text-xs text-muted">{inr(p.price)}</span><Plus className="size-4 text-muted" />
+                <button
+                  type="button"
+                  key={p.id}
+                  onClick={() => { onChange([...value, p.id]); setQ(""); setOpen(true); }}
+                  className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left hover:bg-foreground/5"
+                >
+                  {thumb(p)}
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{p.name}</span>
+                  <span className="shrink-0 text-xs text-muted">{inr(p.price)}</span>
+                  <Plus className="size-4 shrink-0 text-muted" />
                 </button>
               ))}
             </div>
           )}
-          {q.trim() && !hits.length && <p className="mt-1.5 text-xs text-muted">No product matches “{q}”.</p>}
+          {open && needle && !hits.length && <p className="mt-1.5 text-xs text-muted">No product matches “{q}”.</p>}
+          {!all.length && <p className="mt-1.5 text-xs text-muted">Save this product, then add others — suggestions appear here.</p>}
         </div>
       )}
     </div>
