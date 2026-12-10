@@ -51,8 +51,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   );
   if (!customer) return Response.json({ error: "Missing user" }, { status: 404 });
 
-  const rawOrders = await query<OrderRow>(
-    `SELECT id, order_no, total, status, pay_status, pay_method, created_at, phone, email, name,
+  const rawOrders = await query<OrderRow & { subtotal?: number }>(
+    `SELECT id, order_no, subtotal, status, pay_status, pay_method, created_at, phone, email, name,
             address, ship_to, items, status_log, shipping, discount, coupon_code, note, tracking
      FROM store_orders WHERE store_id=? AND customer_id=? ORDER BY id DESC LIMIT 50`,
     [store.id, id],
@@ -67,7 +67,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     return {
       id: o.id,
       order_no: o.order_no,
-      total: Number(o.total) || 0,
+      total: Number(o.subtotal) || 0,
       status: o.status,
       pay_status: o.pay_status,
       pay_method: o.pay_method,

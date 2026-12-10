@@ -39,7 +39,7 @@ export async function GET(req: Request) {
 
   const rows = await query<StoreCustomer>(
     `SELECT u.id, u.uid, u.name, u.email, u.phone, u.status, u.session_ver, u.created_at, u.last_login, u.address,
-            COUNT(o.id) AS order_count, COALESCE(SUM(o.total),0) AS order_total
+            COUNT(o.id) AS order_count, COALESCE(SUM(o.subtotal),0) AS order_total
      FROM store_orders o
      INNER JOIN users u ON u.id = o.customer_id
      WHERE ${where.join(" AND ")}
