@@ -36,13 +36,87 @@ function absImgUrl(key: string | null | undefined) {
   return `${siteUrl()}${rel.startsWith("/") ? "" : "/"}${rel}`;
 }
 
+/** Woo-style path label: "Men > T-Shirts" when the category has a parent. */
+function categoryPathLabel(
+  id: number,
+  byId: Map<number, { id: number; name: string; parent_id: number | null }>,
+): string {
+  const c = byId.get(id);
+  if (!c) return "";
+  if (c.parent_id && byId.has(c.parent_id)) {
+    const p = byId.get(c.parent_id)!;
+    return `${p.name} > ${c.name}`;
+  }
+  return c.name;
+}
+
+/**
+ * Ensure a Woo-style category path exists ("Parent > Child" or just "Name").
+ * Creates missing parents then the leaf; returns the leaf category id.
+ * Cache key = `${parentId ?? 0}:${name.toLowerCase()}`.
+ */
+async function ensureCategoryPath(
+  storeId: number,
+  path: string,
+  cache: Map<string, number>,
+): Promise<number | null> {
+  const parts = path
+    .split(/>/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 2); // two levels only (main → sub)
+  if (!parts.length) return null;
+  let parentId: number | null = null;
+  let leafId: number | null = null;
+  for (const raw of parts) {
+    const name = raw.slice(0, 80);
+    const key = `${parentId ?? 0}:${name.toLowerCase()}`;
+    let id: number | undefined = cache.get(key);
+    if (id == null) {
+      let existing: { id: number } | null = null;
+      if (parentId == null) {
+        existing = await queryOne<{ id: number }>(
+          "SELECT id FROM store_categories WHERE store_id=? AND parent_id IS NULL AND LOWER(name)=LOWER(?) LIMIT 1",
+          [storeId, name],
+        );
+      } else {
+        existing = await queryOne<{ id: number }>(
+          "SELECT id FROM store_categories WHERE store_id=? AND parent_id=? AND LOWER(name)=LOWER(?) LIMIT 1",
+          [storeId, parentId, name],
+        );
+      }
+      if (existing) {
+        id = existing.id;
+      } else {
+        let slug = slugify(name);
+        if (await queryOne("SELECT id FROM store_categories WHERE store_id=? AND slug=?", [storeId, slug])) {
+          slug = `${slug}-${Date.now().toString(36).slice(-4)}`;
+        }
+        const sort = Number((await queryOne<{ n: number }>("SELECT COUNT(*) n FROM store_categories WHERE store_id=?", [storeId]))?.n ?? 0);
+        const ins = await exec(
+          "INSERT INTO store_categories (store_id, parent_id, name, slug, sort) VALUES (?,?,?,?,?)",
+          [storeId, parentId, name, slug, sort],
+        );
+        id = Number(ins.insertId);
+      }
+      cache.set(key, id);
+    }
+    leafId = id;
+    parentId = id; // next segment nests under this one
+  }
+  return leafId;
+}
+
 /** Build an .xlsx buffer for this store's products. Image columns use public URLs (Woo-style). */
 export async function exportProductsXlsx(store: Pick<Store, "id" | "code" | "handle">) {
   const { ensureGstClassColumn } = await import("./ensure-gst-class");
   await ensureGstClassColumn();
   const products = (await query<Record<string, unknown>>("SELECT * FROM store_products WHERE store_id=? ORDER BY id DESC", [store.id])).map(hydrateProduct);
-  const cats = await query<{ id: number; name: string }>("SELECT id, name FROM store_categories WHERE store_id=?", [store.id]);
-  const catName = Object.fromEntries(cats.map((c) => [c.id, c.name]));
+  const cats = await query<{ id: number; name: string; parent_id: number | null }>(
+    "SELECT id, name, parent_id FROM store_categories WHERE store_id=?",
+    [store.id],
+  );
+  const byId = new Map(cats.map((c) => [c.id, { ...c, parent_id: c.parent_id == null ? null : Number(c.parent_id) }]));
   const wb = new ExcelJS.Workbook();
   wb.creator = "Vishnuit";
   const ws = wb.addWorksheet("Products");
@@ -61,7 +135,7 @@ export async function exportProductsXlsx(store: Pick<Store, "id" | "code" | "han
       p.name,
       p.status === "active" ? 1 : 0,
       p.featured ? 1 : 0,
-      p.category_id ? (catName[p.category_id] ?? "") : "",
+      p.category_id ? categoryPathLabel(p.category_id, byId) : "",
       p.description ?? "",
       p.price,
       p.compare_price ?? "",
@@ -309,8 +383,16 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
     return { created: 0, updated: 0, skipped: 0, errors: ["Missing Name column."], skips: [] as string[], imagesDownloaded: 0, imagesFailed: 0, imagesReused: 0 };
   }
 
-  const cats = await query<{ id: number; name: string }>("SELECT id, name FROM store_categories WHERE store_id=?", [store.id]);
-  const catByName = new Map(cats.map((c) => [c.name.toLowerCase(), c.id]));
+  const cats = await query<{ id: number; name: string; parent_id: number | null }>(
+    "SELECT id, name, parent_id FROM store_categories WHERE store_id=?",
+    [store.id],
+  );
+  /** Cache: `${parentId ?? 0}:${lowerName}` → id */
+  const catCache = new Map<string, number>();
+  for (const c of cats) {
+    const pid = c.parent_id == null ? 0 : Number(c.parent_id);
+    catCache.set(`${pid}:${c.name.toLowerCase()}`, c.id);
+  }
   const { plans } = await getCatalogConfig();
   const limit = productLimit(store, plans);
   let count = Number((await queryOne<{ n: number }>("SELECT COUNT(*) n FROM store_products WHERE store_id=?", [store.id]))?.n ?? 0);
@@ -348,13 +430,15 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
       const statusRaw = get(vals, col.status) || (get(vals, col.published) === "0" || get(vals, col.published).toLowerCase() === "no" ? "draft" : "active");
       const status = statusRaw === "draft" || statusRaw === "archived" ? statusRaw : "active";
       const featured = ["1", "yes", "true"].includes(get(vals, col.featured).toLowerCase()) ? 1 : 0;
-      const catLabel = get(vals, col.categories).split(/[|,>/]/)[0]?.trim() ?? "";
-      let category_id: number | null = catLabel ? (catByName.get(catLabel.toLowerCase()) ?? null) : null;
-      if (catLabel && !category_id) {
-        const slugC = slugify(catLabel);
-        const ins = await exec("INSERT INTO store_categories (store_id, name, slug, parent_id, sort) VALUES (?,?,?,?,?)", [store.id, catLabel.slice(0, 80), slugC, null, 0]);
-        category_id = Number(ins.insertId);
-        catByName.set(catLabel.toLowerCase(), category_id);
+      // Woo: "Men > T-Shirts, Women > Kurtis" — create parents + subs, assign first leaf.
+      const catPaths = get(vals, col.categories)
+        .split(/[|,]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      let category_id: number | null = null;
+      for (const path of catPaths) {
+        const id = await ensureCategoryPath(store.id, path, catCache);
+        if (id != null && category_id == null) category_id = id;
       }
 
       const images = await ingestImageList(store, get(vals, col.images), "product", PRODUCT_IMG_MAX, 10, imgCache, imgStats);
