@@ -61,6 +61,8 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [tab, setTab] = useState<TabKey>("banners");
   const [openBanner, setOpenBanner] = useState<string | null>(null);
+  const [previewKey, setPreviewKey] = useState(0);
+  const storeUrl = `/catalog/@${handle}`;
   // Remember the last tab (per browser) so coming back lands where you were.
   useEffect(() => {
     if (initialTab && TABS.some((x) => x.k === initialTab)) { setTab(initialTab as TabKey); return; }
@@ -76,11 +78,18 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
     setBusy(true); setMsg(null);
     const r = await api<{ store: { storefront: Front; testimonials?: Reviews; about?: string } }>("/api/store/settings", "PATCH", { storefront: f, testimonials: rv, about: story });
     setBusy(false);
-    if (r.ok) { setF(r.data.store.storefront); if (r.data.store.testimonials) setRv(r.data.store.testimonials); if (typeof r.data.store.about === "string") setStory(r.data.store.about); setMsg({ ok: true, t: "Saved — your store is updated." }); } else setMsg({ ok: false, t: r.data.error || "Could not save." });
+    if (r.ok) {
+      setF(r.data.store.storefront);
+      if (r.data.store.testimonials) setRv(r.data.store.testimonials);
+      if (typeof r.data.store.about === "string") setStory(r.data.store.about);
+      setMsg({ ok: true, t: "Saved — your store is updated." });
+      setPreviewKey((k) => k + 1);
+    } else setMsg({ ok: false, t: r.data.error || "Could not save." });
   }
 
   return (
-    <div className="space-y-4">
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="min-w-0 space-y-4">
       {/* One part at a time instead of a very long page. Everything still saves together. */}
       <nav className="sticky top-14 z-20 -mx-1 flex gap-1 overflow-x-auto rounded-2xl border border-border bg-card/95 p-1 backdrop-blur [scrollbar-width:none] md:top-[4.5rem]">
         {TABS.map((t) => (
@@ -300,6 +309,24 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
         {msg && <p className={cn("mb-2 rounded-2xl px-4 py-2.5 text-sm font-medium", msg.ok ? "bg-emerald-500/10 text-emerald-600" : "bg-red-500/10 text-red-500")}>{msg.t}</p>}
         <button onClick={save} disabled={busy} className={cn(btnDark, "w-full py-3.5 shadow-xl")}>{busy ? <Loader2 className="size-4 animate-spin" /> : "Save storefront"}</button>
       </div>
+    </div>
+
+      {/* Ashwa-parity phone preview (xl+) */}
+      <aside className="hidden xl:block">
+        <div className="sticky top-[5.5rem]">
+          <p className="mb-2 text-xs font-bold tracking-[2px] text-muted">LIVE PREVIEW</p>
+          <div className="overflow-hidden rounded-[1.8rem] border border-border bg-[#0a0f1f] p-3 shadow-xl">
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="text-[10px] font-semibold text-white/50">@{handle}</span>
+              <button type="button" onClick={() => setPreviewKey((k) => k + 1)} className="rounded-full border border-white/15 px-2.5 py-1 text-[10px] font-bold text-white/80 hover:bg-white/10">Refresh</button>
+            </div>
+            <div className="overflow-hidden rounded-[1.2rem] border border-white/10 bg-white">
+              <iframe key={previewKey} title="Store preview" src={storeUrl} className="h-[640px] w-full bg-white" loading="lazy" />
+            </div>
+          </div>
+          <p className="mt-2 text-[11px] text-muted">Saves update your live store. Refresh the preview after saving.</p>
+        </div>
+      </aside>
     </div>
   );
 }
