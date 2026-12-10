@@ -138,9 +138,9 @@ export function defaultAppearMenus(): AppearMenu[] {
       name: "Primary Navigation",
       is_default: true,
       items: [
+        // Ashwa parity: primary = Home, Shop all, News (About lives in footer as "Our story")
         { id: "i_home", type: "page", label: "Home", url: "/", target: "_self", children: [] },
         { id: "i_shop", type: "page", label: "Shop all", url: "/shop", target: "_self", children: [] },
-        { id: "i_about", type: "page", label: "About", url: "/about", target: "_self", children: [] },
         { id: "i_news", type: "page", label: "News", url: "/news", target: "_self", children: [] },
       ],
     },
