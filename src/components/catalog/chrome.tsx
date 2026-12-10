@@ -82,10 +82,22 @@ function SearchBox({ base, handle, autoFocus, onDone }: { base: string; handle: 
 function CategoryBar({ base, path, activeCat, categories, allPick }: { base: string; path: string | null; activeCat: string | null; categories: Cat[]; allPick: MenuPick | null }) {
   const [hover, setHover] = useState<string | null>(null); // "" = All
   const timer = useRef<number>(0);
-  const openSoon = (k: string) => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setHover(k), 120); };
+  /** Desktop-only mega — phones use the hamburger + category pills as plain links. */
+  const desktopMega = () => typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches;
+  const openSoon = (k: string) => {
+    if (!desktopMega()) return;
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setHover(k), 120);
+  };
   const closeSoon = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setHover(null), 180); };
   useEffect(() => { setHover(null); }, [path]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+    const onChange = () => { if (!mq.matches) setHover(null); };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   const cat = hover ? categories.find((c) => c.slug === hover) : null;
   const pill = (on: boolean) => cn("relative shrink-0 rounded-pill px-3.5 py-1.5 text-[12.5px] font-semibold transition", on ? "bg-foreground text-background" : "text-muted hover:text-foreground");
   return (
@@ -94,9 +106,9 @@ function CategoryBar({ base, path, activeCat, categories, allPick }: { base: str
         <Link href={`${base}/shop`} onMouseEnter={() => openSoon("")} className={pill((path === `${base}/shop` && !activeCat) || hover === "")}>All</Link>
         {categories.map((c) => <Link key={c.slug} href={`${base}/shop?c=${c.slug}`} onMouseEnter={() => openSoon(c.slug)} className={pill(activeCat === c.slug || hover === c.slug)}>{c.name}</Link>)}
       </div>
-      {hover != null && <div aria-hidden onMouseEnter={closeSoon} className="absolute inset-x-0 top-full z-20 hidden h-screen animate-[fadeIn_.2s_ease] bg-black/25 backdrop-blur-[3px] md:block" />}
+      {hover != null && <div aria-hidden onMouseEnter={closeSoon} className="absolute inset-x-0 top-full z-20 hidden h-screen animate-[fadeIn_.2s_ease] bg-black/25 backdrop-blur-[3px] max-md:!hidden md:block" />}
       {hover != null && (
-        <div onMouseEnter={() => clearTimeout(timer.current)} className="absolute inset-x-0 top-full z-30 hidden animate-[fadeIn_.18s_ease] border-b border-border/70 bg-background/[.97] shadow-[0_30px_60px_-30px_rgba(0,0,0,.45)] backdrop-blur-2xl md:block">
+        <div onMouseEnter={() => clearTimeout(timer.current)} className="absolute inset-x-0 top-full z-30 hidden animate-[fadeIn_.18s_ease] border-b border-border/70 bg-background/[.97] shadow-[0_30px_60px_-30px_rgba(0,0,0,.45)] backdrop-blur-2xl max-md:!hidden md:block">
           <div className="mx-auto grid h-[330px] max-w-7xl grid-cols-[minmax(0,1fr)_auto] gap-10 px-6 py-7">
             {cat ? (
               <div className="min-w-0">
