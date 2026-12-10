@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Package, ShoppingBag, TrendingUp, Wallet } from "lucide-react";
+import { ArrowRight, FileText, Package, Paintbrush, ShoppingBag, TrendingUp, Wallet } from "lucide-react";
 import { queryOne } from "@/lib/server/db";
 import { effectivePlan } from "@/lib/server/catalog";
 import { requireSeller, storeOrders } from "@/lib/server/seller";
@@ -38,6 +38,29 @@ export default async function SellerHome() {
         <h1 className="font-display text-2xl font-extrabold tracking-tight md:text-3xl">Dashboard</h1>
       </div>
       <StoreLinkCard handle={store.handle} name={store.name} domain={store.domain && store.domain_ok ? store.domain : null} />
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Link href="/seller/appearance" className="group rounded-2xl border border-border bg-card p-5 transition hover:border-foreground/25">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-accent/10 text-accent"><Paintbrush className="size-5" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-2 font-display font-bold">Appearance <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">New</span></p>
+              <p className="text-sm text-muted">Header, footer, menus, colours — same as Ashwa.</p>
+            </div>
+            <ArrowRight className="size-4 text-muted transition group-hover:translate-x-0.5 group-hover:text-foreground" />
+          </div>
+        </Link>
+        <Link href="/seller/posts" className="group rounded-2xl border border-border bg-card p-5 transition hover:border-foreground/25">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-accent/10 text-accent"><FileText className="size-5" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-2 font-display font-bold">Blog &amp; News <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">New</span></p>
+              <p className="text-sm text-muted">Storefront journal — write posts like on Ashwa.</p>
+            </div>
+            <ArrowRight className="size-4 text-muted transition group-hover:translate-x-0.5 group-hover:text-foreground" />
+          </div>
+        </Link>
+      </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[

@@ -175,6 +175,38 @@ for (const sql of [
     INDEX (pending_version),
     INDEX (last_seen_at)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  // Store Blog & News (Ashwa posts / post_categories parity).
+  `CREATE TABLE IF NOT EXISTS store_post_categories (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    store_id INT NOT NULL,
+    parent_id INT NULL,
+    name VARCHAR(80) NOT NULL,
+    slug VARCHAR(90) NOT NULL,
+    sort INT NOT NULL DEFAULT 0,
+    UNIQUE KEY uniq_store_slug (store_id, slug),
+    INDEX (store_id, parent_id),
+    INDEX (store_id, sort)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS store_posts (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    store_id INT NOT NULL,
+    slug VARCHAR(190) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    category VARCHAR(80) NOT NULL DEFAULT 'News',
+    category_id INT NULL,
+    excerpt TEXT NULL,
+    content MEDIUMTEXT NULL,
+    cover VARCHAR(400) NULL,
+    published_at DATE NOT NULL,
+    published TINYINT(1) NOT NULL DEFAULT 1,
+    trashed_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_store_slug (store_id, slug),
+    INDEX (store_id, published, published_at),
+    INDEX (store_id, trashed_at),
+    INDEX (store_id, category_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ]) {
   try { await conn.query(sql); console.log("✓ migrated:", sql.slice(0, 60)); }
   catch (e) { if (!["ER_DUP_FIELDNAME", "ER_DUP_KEYNAME"].includes((e as { code?: string }).code ?? "")) throw e; }

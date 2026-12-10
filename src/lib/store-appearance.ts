@@ -141,6 +141,7 @@ export function defaultAppearMenus(): AppearMenu[] {
         { id: "i_home", type: "page", label: "Home", url: "/", target: "_self", children: [] },
         { id: "i_shop", type: "page", label: "Shop all", url: "/shop", target: "_self", children: [] },
         { id: "i_about", type: "page", label: "About", url: "/about", target: "_self", children: [] },
+        { id: "i_news", type: "page", label: "News", url: "/news", target: "_self", children: [] },
       ],
     },
     {
@@ -149,6 +150,7 @@ export function defaultAppearMenus(): AppearMenu[] {
       is_default: true,
       items: [
         { id: "i_story", type: "page", label: "Our story", url: "/about", target: "_self", children: [] },
+        { id: "i_news_f", type: "page", label: "News", url: "/news", target: "_self", children: [] },
         { id: "i_contact", type: "page", label: "Contact", url: "/contact", target: "_self", children: [] },
         { id: "i_track", type: "page", label: "Track order", url: "/track", target: "_self", children: [] },
       ],
@@ -569,6 +571,7 @@ export function appearancePageSources(): { type: string; label: string; url: str
     { type: "page", label: "Home", url: "/", ref: "home" },
     { type: "page", label: "Shop All", url: "/shop", ref: "shop" },
     { type: "page", label: "About Us", url: "/about", ref: "about" },
+    { type: "page", label: "News / Blog", url: "/news", ref: "news" },
     { type: "page", label: "Contact", url: "/contact", ref: "contact" },
     { type: "page", label: "Track Order", url: "/track", ref: "track" },
     { type: "page", label: "Privacy Policy", url: "/policy/privacy", ref: "privacy" },

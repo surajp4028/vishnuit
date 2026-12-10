@@ -108,6 +108,7 @@ export function StoreFooter({ store, base, logo, categories = [], appearance }: 
               )) : (
                 <>
                   <li><Link href={`${base}/about`} className={linkCls}>Our story</Link></li>
+                  <li><Link href={`${base}/news`} className={linkCls}>News</Link></li>
                   <li><Link href={`${base}/contact`} className={linkCls}>Contact us</Link></li>
                   <li><Link href={`${base}/track`} className={linkCls}>Track order</Link></li>
                   <li><Link href={`${base}/cart`} className={linkCls}>Your bag</Link></li>

@@ -367,6 +367,7 @@ function fallbackNavLinks(base: string): NavLink[] {
     { href: base || "/", label: "Home" },
     { href: `${base}/shop`, label: "Shop all" },
     { href: `${base}/about`, label: "About" },
+    { href: `${base}/news`, label: "News" },
     { href: `${base}/contact`, label: "Contact" },
   ];
 }
