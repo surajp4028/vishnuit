@@ -20,7 +20,7 @@ export function AnnounceBar({ items }: { items: string[] }) {
         {n > 1 && <button onClick={() => setI((x) => (x - 1 + n) % n)} aria-label="Previous offer" className="grid size-7 shrink-0 place-items-center rounded-full text-white/60 transition hover:bg-white/10 hover:text-white"><ChevronLeft className="size-4" /></button>}
         <div className="relative h-full flex-1 overflow-hidden">
           {items.map((t, k) => (
-            <p key={k} aria-hidden={k !== i} className={cn("absolute inset-0 flex items-center justify-center truncate px-1 text-center text-[11px] font-semibold tracking-[1.5px] uppercase transition-all duration-500 sm:text-xs", k === i ? "translate-y-0 opacity-100" : k < i ? "-translate-y-full opacity-0" : "translate-y-full opacity-0")}>{t}</p>
+            <span key={k} aria-hidden={k !== i} className={cn("absolute inset-0 flex items-center justify-center truncate px-1 text-center text-[10px] font-semibold tracking-[1.5px] uppercase transition-all duration-500 sm:text-[11px]", k === i ? "translate-y-0 opacity-100" : k < i ? "-translate-y-full opacity-0" : "translate-y-full opacity-0")}>{t}</span>
           ))}
         </div>
         {n > 1 && <button onClick={() => setI((x) => (x + 1) % n)} aria-label="Next offer" className="grid size-7 shrink-0 place-items-center rounded-full text-white/60 transition hover:bg-white/10 hover:text-white"><ChevronRight className="size-4" /></button>}
