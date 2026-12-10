@@ -123,6 +123,12 @@ export type StoreFront = {
   wa: { on: boolean; number: string };
   /** Ashwa-style header / footer / menus / general chrome (seller Appearance). */
   appearance: StoreAppearance;
+  /** Settings → Catalog: Blog & News trash retention (days). */
+  catalog: { trashRetentionDays: number };
+  /** Settings → Google login: show Google on store login when platform Google is on. */
+  googleLogin: { enabled: boolean };
+  /** Settings → Email: seller prefs (platform delivers mail on Vishnuit). */
+  email: { orderAlerts: boolean; fromName: string };
 };
 export const emptyFront = (): StoreFront => ({
   banners: [], interval: 5,
@@ -147,6 +153,9 @@ export const emptyFront = (): StoreFront => ({
   favicon: null,
   wa: { on: true, number: "" },
   appearance: emptyAppearance(),
+  catalog: { trashRetentionDays: 30 },
+  googleLogin: { enabled: true },
+  email: { orderAlerts: true, fromName: "" },
 });
 export type StorePayments = { cod: boolean; upi: { on: boolean; vpa: string; qr_key: string | null }; razorpay: { on: boolean; key_id: string; secret_enc: string | null } };
 export type Store = {
@@ -194,6 +203,14 @@ export function hydrateFront(f: Partial<StoreFront>): StoreFront {
     wa: { on: f.wa?.on !== false, number: typeof f.wa?.number === "string" ? f.wa.number : "" },
     about: { images: Array.isArray(f.about?.images) ? f.about.images.slice(0, 2) : [], heading: f.about?.heading ?? "", home: f.about?.home !== false },
     appearance,
+    catalog: {
+      trashRetentionDays: Math.min(365, Math.max(1, Math.round(Number((f as { catalog?: { trashRetentionDays?: unknown } }).catalog?.trashRetentionDays) || d.catalog.trashRetentionDays))),
+    },
+    googleLogin: { enabled: (f as { googleLogin?: { enabled?: unknown } }).googleLogin?.enabled !== false },
+    email: {
+      orderAlerts: (f as { email?: { orderAlerts?: unknown; fromName?: unknown } }).email?.orderAlerts !== false,
+      fromName: String((f as { email?: { fromName?: unknown } }).email?.fromName ?? "").slice(0, 120),
+    },
   };
 }
 

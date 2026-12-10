@@ -138,10 +138,19 @@ export async function deletePostCategory(storeId: number, id: number) {
   await exec("DELETE FROM store_post_categories WHERE id=? AND store_id=?", [id, storeId]);
 }
 
-export async function purgeTrashedPosts(storeId: number): Promise<number> {
+export async function purgeTrashedPosts(storeId: number, retentionDays?: number): Promise<number> {
+  let days = retentionDays ?? POST_TRASH_DAYS;
+  if (retentionDays == null) {
+    try {
+      const row = await queryOne<{ storefront: unknown }>("SELECT storefront FROM stores WHERE id=?", [storeId]);
+      const sf = typeof row?.storefront === "string" ? JSON.parse(row.storefront) : row?.storefront;
+      const n = Number((sf as { catalog?: { trashRetentionDays?: unknown } } | null)?.catalog?.trashRetentionDays);
+      if (Number.isFinite(n) && n >= 1) days = Math.min(365, Math.max(1, Math.round(n)));
+    } catch { /* keep default */ }
+  }
   const rows = await query<{ id: number }>(
     "SELECT id FROM store_posts WHERE store_id=? AND trashed_at IS NOT NULL AND trashed_at < DATE_SUB(NOW(), INTERVAL ? DAY)",
-    [storeId, POST_TRASH_DAYS],
+    [storeId, days],
   );
   for (const r of rows) await exec("DELETE FROM store_posts WHERE id=? AND store_id=?", [r.id, storeId]);
   return rows.length;
@@ -165,8 +174,22 @@ export async function listPosts(storeId: number, filter: PostListFilter = "all")
   return (await query(sql, args)).map(hydratePost);
 }
 
+/** Old Ashwa/demo seed slugs — keep off the public /news index. */
+const DEMO_NEWS_SLUGS = ["welcome-new-season", "how-we-pack-every-order", "festive-edit-under-3999"] as const;
+
+/** One-shot: unpublish demo Blog & News seeds if still live. */
+export async function unpublishDemoNewsPosts(storeId: number): Promise<void> {
+  if (!DEMO_NEWS_SLUGS.length) return;
+  const ph = DEMO_NEWS_SLUGS.map(() => "?").join(",");
+  await exec(
+    `UPDATE store_posts SET published=0 WHERE store_id=? AND published=1 AND slug IN (${ph})`,
+    [storeId, ...DEMO_NEWS_SLUGS],
+  );
+}
+
 /** Published posts for the storefront news index. */
 export async function listPublishedPosts(storeId: number, limit = 100): Promise<StorePost[]> {
+  await unpublishDemoNewsPosts(storeId);
   const rows = await query(
     "SELECT * FROM store_posts WHERE store_id=? AND published=1 AND trashed_at IS NULL ORDER BY published_at DESC, id DESC LIMIT ?",
     [storeId, Math.min(200, Math.max(1, limit))],

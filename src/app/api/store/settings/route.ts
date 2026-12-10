@@ -122,6 +122,18 @@ export async function PATCH(req: Request) {
       pixels: (() => { const x = (f.pixels ?? {}) as Record<string, unknown>; return { meta: str(x.meta, 20).replace(/\D/g, ""), ga: str(x.ga, 20).toUpperCase() }; })(),
       about: (() => { const a = (f.about ?? {}) as { images?: unknown; heading?: unknown; home?: unknown }; return { images: (Array.isArray(a.images) ? a.images : []).filter((k) => k && ownKey(k)).slice(0, 2).map(String), heading: str(a.heading, 120), home: a.home !== false }; })(),
       appearance,
+      catalog: (() => {
+        const c = (f.catalog ?? store.storefront.catalog ?? {}) as { trashRetentionDays?: unknown };
+        return { trashRetentionDays: Math.min(365, Math.max(1, Math.round(Number(c.trashRetentionDays) || 30))) };
+      })(),
+      googleLogin: (() => {
+        const g = (f.googleLogin ?? store.storefront.googleLogin ?? {}) as { enabled?: unknown };
+        return { enabled: g.enabled !== false };
+      })(),
+      email: (() => {
+        const e = (f.email ?? store.storefront.email ?? {}) as { orderAlerts?: unknown; fromName?: unknown };
+        return { orderAlerts: e.orderAlerts !== false, fromName: str(e.fromName, 120) };
+      })(),
     };
   }
 
@@ -143,6 +155,36 @@ export async function PATCH(req: Request) {
   // Settings → Reviews tab (product reviews policy, not home testimonials).
   if (b.reviews && !b.storefront) {
     storefront = { ...storefront, reviews: hydrateReviewSettings(b.reviews) };
+  }
+
+  // Settings → Pixels (same fields as Storefront → More).
+  if (b.pixels && !b.storefront) {
+    const px = b.pixels as Record<string, unknown>;
+    const meta = str(px.meta, 20).replace(/\D/g, "");
+    const ga = str(px.ga, 20).toUpperCase();
+    if (meta && !/^\d{10,20}$/.test(meta)) return Response.json({ error: "Meta Pixel ID should be 15–16 digits." }, { status: 422 });
+    if (ga && !/^G-[A-Z0-9]{4,15}$/i.test(ga)) return Response.json({ error: "Google Analytics ID looks like G-XXXXXXXXXX." }, { status: 422 });
+    storefront = { ...storefront, pixels: { meta, ga } };
+  }
+
+  // Settings → Catalog (Blog & News trash retention).
+  if (b.catalog && !b.storefront) {
+    const days = Math.min(365, Math.max(1, Math.round(Number((b.catalog as { trashRetentionDays?: unknown }).trashRetentionDays) || 30)));
+    storefront = { ...storefront, catalog: { trashRetentionDays: days } };
+  }
+
+  // Settings → Google login (shopper Continue with Google on this store).
+  if (b.googleLogin && !b.storefront) {
+    storefront = { ...storefront, googleLogin: { enabled: Boolean((b.googleLogin as { enabled?: unknown }).enabled) } };
+  }
+
+  // Settings → Email prefs (platform delivers; seller sets alerts / from name).
+  if (b.email && !b.storefront) {
+    const e = b.email as { orderAlerts?: unknown; fromName?: unknown };
+    storefront = {
+      ...storefront,
+      email: { orderAlerts: e.orderAlerts !== false, fromName: str(e.fromName, 120) },
+    };
   }
 
   await exec("UPDATE stores SET name=?, tagline=?, about=?, logo_key=?, banner_key=?, size_chart_key=?, contact=?, pages=?, payments=?, tax=?, testimonials=?, storefront=? WHERE id=?", [

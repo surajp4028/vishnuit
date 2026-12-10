@@ -17,9 +17,10 @@ export default async function StoreLogin({ params, searchParams }: { params: Pro
   if (!s) notFound();
   const base = storeBase(handle, s.handle);
   if (await getUser()) redirect(safeNextPath(next, `${base}/account`));
+  const google = (await googleLoginOn()) && s.storefront.googleLogin?.enabled !== false;
   return (
     <StoreAuthShell store={s.name} base={base} logo={imgUrl(s.logo_key)} title="Welcome back" subtitle={`Log in to track your ${s.name} orders.`}>
-      <Suspense><LoginForm base={base} google={await googleLoginOn()} /></Suspense>
+      <Suspense><LoginForm base={base} google={google} /></Suspense>
     </StoreAuthShell>
   );
 }

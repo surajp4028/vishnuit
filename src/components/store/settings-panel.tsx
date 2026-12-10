@@ -17,8 +17,17 @@ export type S = {
   tax: { gstin: string; legalName: string; rate: number; inclusive: boolean; hsn: string; invoicePrefix: string; classes?: GstClass[] };
   testimonials: { on: boolean; items: Testi[] };
   pageDefaults?: Record<PageKey, string>;
-  storefront?: { shipping: Ship; guestCheckout?: boolean; reviews?: ReviewCfg };
+  storefront?: {
+    shipping: Ship;
+    guestCheckout?: boolean;
+    reviews?: ReviewCfg;
+    pixels?: { meta: string; ga: string };
+    catalog?: { trashRetentionDays: number };
+    googleLogin?: { enabled: boolean };
+    email?: { orderAlerts: boolean; fromName: string };
+  };
 };
+type SettingsSection = "profile" | "payments" | "pages" | "tax" | "reviews" | "delivery" | "catalog" | "pixels" | "google" | "smtp";
 type Ship = {
   cod: number; upi: number; razorpay: number; freeAbove: number; minOrder: number; perItem?: boolean;
   returns?: { on: boolean; days: number };
@@ -34,11 +43,18 @@ const WHO_OPTS: { id: ReviewWho; label: string; sub: string }[] = [
   { id: "verified", label: "Verified buyers only", sub: "Only customers with a delivered order for that product" },
 ];
 
-export function SettingsPanel({ store, setStore, section }: { store: S; setStore: (s: S) => void; section: "profile" | "payments" | "pages" | "tax" | "reviews" | "delivery" }) {
+export function SettingsPanel({ store, setStore, section }: { store: S; setStore: (s: S) => void; section: SettingsSection }) {
   const [s, setS] = useState(store);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [pixels, setPixels] = useState({ meta: store.storefront?.pixels?.meta ?? "", ga: store.storefront?.pixels?.ga ?? "" });
+  const [trashDays, setTrashDays] = useState(Math.min(365, Math.max(1, Number(store.storefront?.catalog?.trashRetentionDays) || 30)));
+  const [googleOn, setGoogleOn] = useState(store.storefront?.googleLogin?.enabled !== false);
+  const [emailPref, setEmailPref] = useState({
+    orderAlerts: store.storefront?.email?.orderAlerts !== false,
+    fromName: store.storefront?.email?.fromName ?? "",
+  });
   const c = (k: keyof S["contact"], v: string) => setS({ ...s, contact: { ...s.contact, [k]: v } });
   const [ship, setShip] = useState<Ship>(() => {
     const d = store.storefront?.shipping ?? { cod: 0, upi: 0, razorpay: 0, freeAbove: 0, minOrder: 0 };
@@ -94,10 +110,23 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
       : section === "reviews" ? { reviews: rev }
       : section === "delivery" ? { shipping: ship, guestCheckout }
       : section === "payments" ? { payments: { cod: s.payments.cod, upi: s.payments.upi, razorpay: { on: s.payments.razorpay.on, key_id: s.payments.razorpay.key_id, key_secret: secret } } }
+      : section === "pixels" ? { pixels }
+      : section === "catalog" ? { catalog: { trashRetentionDays: trashDays } }
+      : section === "google" ? { googleLogin: { enabled: googleOn } }
+      : section === "smtp" ? { email: emailPref }
       : { pages: s.pages };
     const r = await api<{ store: S }>("/api/store/settings", "PATCH", body);
     setBusy(false);
-    if (r.ok) { setStore(r.data.store); setS(r.data.store); setSecret(""); setMsg({ ok: true, t: "Saved — your store is updated." }); } else setMsg({ ok: false, t: r.data.error || "Could not save." });
+    if (r.ok) {
+      setStore(r.data.store);
+      setS(r.data.store);
+      setSecret("");
+      if (r.data.store.storefront?.pixels) setPixels({ meta: r.data.store.storefront.pixels.meta ?? "", ga: r.data.store.storefront.pixels.ga ?? "" });
+      if (r.data.store.storefront?.catalog?.trashRetentionDays) setTrashDays(r.data.store.storefront.catalog.trashRetentionDays);
+      if (r.data.store.storefront?.googleLogin) setGoogleOn(r.data.store.storefront.googleLogin.enabled !== false);
+      if (r.data.store.storefront?.email) setEmailPref({ orderAlerts: r.data.store.storefront.email.orderAlerts !== false, fromName: r.data.store.storefront.email.fromName ?? "" });
+      setMsg({ ok: true, t: "Saved — your store is updated." });
+    } else setMsg({ ok: false, t: r.data.error || "Could not save." });
   }
 
   return (
@@ -481,6 +510,53 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {section === "pixels" && (
+        <div className={cn(card, "space-y-3 p-5")}>
+          <Field label="Meta Pixel ID" hint="15–16 digits from Events Manager">
+            <input inputMode="numeric" value={pixels.meta} onChange={(e) => setPixels({ ...pixels, meta: e.target.value.replace(/\D/g, "").slice(0, 20) })} placeholder="e.g. 1234567890123456" className={input} />
+          </Field>
+          <Field label="Google Analytics (GA4)" hint="Looks like G-XXXXXXXXXX">
+            <input value={pixels.ga} onChange={(e) => setPixels({ ...pixels, ga: e.target.value.toUpperCase().trim().slice(0, 20) })} placeholder="G-XXXXXXXXXX" className={input} />
+          </Field>
+          <p className="text-xs text-muted">Same IDs as Storefront → More. Saved here update your live store tracking.</p>
+        </div>
+      )}
+
+      {section === "catalog" && (
+        <div className={cn(card, "space-y-4 p-5")}>
+          <div className="flex items-start gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#0a0f1f] text-white"><Trash2 className="size-5" /></span>
+            <div>
+              <p className="font-display text-lg font-bold">Blog &amp; News Trash</p>
+              <p className="text-sm text-muted">Trashed posts stay recoverable, then auto permanent-delete after this many days.</p>
+            </div>
+          </div>
+          <div className="max-w-xs">
+            <Field label="Keep in Trash (days)" hint="Default 30 · max 365">
+              <input type="number" min={1} max={365} value={trashDays} onChange={(e) => setTrashDays(Math.min(365, Math.max(1, Number(e.target.value) || 1)))} className={input} />
+            </Field>
+          </div>
+          <a href="/seller/posts?chip=trash" className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent">Open Blog &amp; News Trash →</a>
+        </div>
+      )}
+
+      {section === "google" && (
+        <div className={cn(card, "space-y-3 p-5")}>
+          <p className="text-sm text-muted">Optional. Uses Vishnuit&apos;s Google login for shoppers on your store. Off = email/password only on your login page.</p>
+          <Toggle on={googleOn} onChange={setGoogleOn} label="Enable Google login" sub={googleOn ? "Shoppers can Continue with Google (when platform Google is on)" : "Hidden on your store login"} />
+        </div>
+      )}
+
+      {section === "smtp" && (
+        <div className={cn(card, "space-y-3 p-5")}>
+          <p className="text-sm text-muted">On Vishnuit catalog, order emails are sent by the platform (Resend). Set your alert inbox under Profile → Email. Ashwa self-host uses full SMTP instead.</p>
+          <Toggle on={emailPref.orderAlerts} onChange={(v) => setEmailPref({ ...emailPref, orderAlerts: v })} label="Email me on new orders" sub={emailPref.orderAlerts ? `Alerts go to ${s.contact.email || "Profile → Email"}` : "Off — no new-order email"} />
+          <Field label="From name (shown to shoppers)" hint="Leave empty to use your store name">
+            <input value={emailPref.fromName} onChange={(e) => setEmailPref({ ...emailPref, fromName: e.target.value.slice(0, 120) })} placeholder={s.name || "Your store"} className={input} />
+          </Field>
         </div>
       )}
 

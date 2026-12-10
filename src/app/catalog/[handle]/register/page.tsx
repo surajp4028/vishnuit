@@ -17,9 +17,10 @@ export default async function StoreRegister({ params, searchParams }: { params: 
   if (!s) notFound();
   const base = storeBase(handle, s.handle);
   if (await getUser()) redirect(safeNextPath(next, `${base}/account`));
+  const google = (await googleLoginOn()) && s.storefront.googleLogin?.enabled !== false;
   return (
     <StoreAuthShell store={s.name} base={base} logo={imgUrl(s.logo_key)} title="Create your account" subtitle={`Faster checkout and order tracking at ${s.name}.`}>
-      <Suspense><RegisterForm base={base} google={await googleLoginOn()} /></Suspense>
+      <Suspense><RegisterForm base={base} google={google} /></Suspense>
     </StoreAuthShell>
   );
 }

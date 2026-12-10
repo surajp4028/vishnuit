@@ -341,6 +341,28 @@ function cleanIcons(raw: unknown): AppearHeader["icons"] {
   };
 }
 
+/** Ensure Primary menu includes News (route marks active — never pre-selected). */
+function ensureNewsInMenus(menus: AppearMenu[]): AppearMenu[] {
+  const primaryId = menus.find((m) => m.id === "menu_primary")?.id
+    ?? menus.find((m) => m.is_default)?.id
+    ?? menus[0]?.id;
+  if (!primaryId) return menus;
+  return menus.map((m) => {
+    if (m.id !== primaryId) return m;
+    const items = m.items ?? [];
+    const has = items.some((it) => {
+      const url = (it.url || "").toLowerCase().trim();
+      const lab = (it.label || "").toLowerCase().trim();
+      return url === "/news" || lab === "news";
+    });
+    if (has) return m;
+    return {
+      ...m,
+      items: [...items, { id: "i_news", type: "page" as const, label: "News", url: "/news", target: "_self" as const, children: [] }],
+    };
+  });
+}
+
 export function hydrateAppearance(raw: unknown, lookFallback?: "sharp" | "minimal" | "soft"): StoreAppearance {
   const d = emptyAppearance();
   if (!raw || typeof raw !== "object") {
@@ -348,7 +370,7 @@ export function hydrateAppearance(raw: unknown, lookFallback?: "sharp" | "minima
     return d;
   }
   const a = raw as Record<string, unknown>;
-  const menus = Array.isArray(a.menus)
+  const menusRaw = Array.isArray(a.menus)
     ? (a.menus as Record<string, unknown>[]).slice(0, 20).map((m, i) => ({
         id: str(m.id, 40) || `menu_${i}`,
         name: str(m.name, 80) || "Menu",
@@ -356,6 +378,7 @@ export function hydrateAppearance(raw: unknown, lookFallback?: "sharp" | "minima
         items: cleanItems(m.items),
       }))
     : d.menus;
+  const menus = ensureNewsInMenus(menusRaw.length ? menusRaw : d.menus);
   const loc = (a.locations ?? {}) as Record<string, unknown>;
   const h = (a.header ?? {}) as Record<string, unknown>;
   const mob = (h.mobile ?? {}) as Record<string, unknown>;
@@ -403,7 +426,7 @@ export function hydrateAppearance(raw: unknown, lookFallback?: "sharp" | "minima
 
   return {
     version: 1,
-    menus: menus.length ? menus : d.menus,
+    menus,
     locations: {
       primary: loc.primary ? str(loc.primary, 40) : null,
       secondary: loc.secondary ? str(loc.secondary, 40) : null,
