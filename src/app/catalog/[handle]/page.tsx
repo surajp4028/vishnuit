@@ -30,7 +30,6 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
   const aboutImgs = s.storefront.about.images.map((k) => imgUrl(k)).filter(Boolean) as string[];
   const catTiles = cats.filter((c) => !c.parent_id).map((c) => { const ids = withChildren(cats, c.id); return { ...c, n: countIn(ids), img: imgUrl(products.find((p) => p.category_id != null && ids.includes(p.category_id) && p.images[0])?.images[0]) }; }).slice(0, 8);
   const styles = (n: number) => `${n} ${n === 1 ? "style" : "styles"}`;
-  const tileCount = catTiles.length;
   const perks = s.storefront.highlights.filter((h) => h.on && h.title).slice(0, 4);
   // Home-banner settings field fills the carousel when the seller hasn't added slide banners yet.
   const slides = (() => {
@@ -138,13 +137,14 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
       {catTiles.length > 0 && (
         <section className="mx-auto mt-12 max-w-7xl sm:mt-16 sm:px-6">
           <div className="flex items-end justify-between px-3 sm:px-0"><div><p className="text-[11px] font-bold tracking-[4px] text-muted">EXPLORE</p><h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">Shop by category</h2></div><Link href={`${base}/shop`} className="text-[13px] font-semibold text-muted hover:text-foreground">See all</Link></div>
-          <div className={`mt-5 flex snap-x scroll-px-3 gap-3 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:grid sm:gap-4 sm:overflow-visible sm:px-0 ${tileCount >= 5 ? "sm:grid-cols-5" : tileCount === 4 ? "sm:grid-cols-4" : tileCount === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+          {/* Same column rhythm as product cards — don't stretch 1–2 tiles across half the row. */}
+          <div className="mt-5 flex snap-x scroll-px-3 gap-3 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-4 sm:gap-x-5 sm:gap-y-5 sm:overflow-visible sm:px-0 lg:grid-cols-5">
             {catTiles.map((c) => (
-              <Link key={c.id} href={`${base}/shop?c=${c.slug}`} className="group relative block aspect-[3/4] w-[38vw] shrink-0 snap-start overflow-hidden rounded-2xl bg-foreground/[.05] sm:w-auto">
+              <Link key={c.id} href={`${base}/shop?c=${c.slug}`} className="group relative block aspect-[3/4] w-[44vw] shrink-0 snap-start overflow-hidden rounded-xl bg-foreground/[.05] sm:w-auto sm:rounded-2xl">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                {c.img ? <img src={c.img} alt="" className="absolute inset-0 size-full object-cover transition duration-700 group-hover:scale-105" /> : <span className="absolute inset-0 grid place-items-center font-display text-5xl font-extrabold text-foreground/10">{c.name[0]}</span>}
+                {c.img ? <img src={c.img} alt="" className="absolute inset-0 size-full object-cover transition duration-700 group-hover:scale-105" /> : <span className="absolute inset-0 grid place-items-center font-display text-4xl font-extrabold text-foreground/10 sm:text-5xl">{c.name[0]}</span>}
                 <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-transparent" />
-                <span className="absolute inset-x-0 bottom-0 p-3 text-white sm:p-5"><span className="block font-display text-[15px] leading-tight font-bold sm:text-lg">{c.name}</span><span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-white/75 transition group-hover:gap-2">{c.n ? `${styles(c.n)} · ` : ""}Shop now <ArrowRight className="size-3" /></span></span>
+                <span className="absolute inset-x-0 bottom-0 p-3 text-white sm:p-3.5"><span className="block font-display text-[14px] leading-tight font-bold sm:text-[15px]">{c.name}</span><span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-white/75 transition group-hover:gap-2">{c.n ? `${styles(c.n)} · ` : ""}Shop now <ArrowRight className="size-3" /></span></span>
               </Link>
             ))}
           </div>
