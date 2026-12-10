@@ -1,12 +1,15 @@
 import "server-only";
+import sharp from "sharp";
 import ExcelJS from "exceljs";
 import { exec, query, queryOne } from "./db";
-import { getCatalogConfig, hydrateProduct, productLimit, slugify, type Store } from "./catalog";
-import { isCatalogKey } from "./s3";
+import { catalogKey, getCatalogConfig, hydrateProduct, imgUrl, productLimit, slugify, type Store } from "./catalog";
+import { getObjectBytes, isCatalogKey, putObject, s3Configured } from "./s3";
 import { mergeIntoLibrary } from "./attributes";
 import { normalizeDigitalFiles } from "./digital";
+import { storageProblem } from "./storage";
+import { siteUrl } from "@/lib/site";
 
-/** Spreadsheet headers (Woo-compatible first column names). Images/video/size chart = S3 catalog keys. */
+/** Spreadsheet headers (Woo-compatible first column names). */
 const HEADERS = [
   "ID", "Type", "SKU", "Name", "Published", "Is featured?", "Categories", "Description",
   "Regular price", "Sale price", "Stock", "Low stock", "Images", "Video", "GST rate", "HSN",
@@ -16,13 +19,24 @@ const HEADERS = [
   "Meta: digital_files",
 ] as const;
 
+const PRODUCT_IMG_MAX = 1600;
+const SIZE_CHART_MAX = 1600;
+
 function cell(v: unknown) {
   if (v == null) return "";
   if (typeof v === "number") return v;
   return String(v);
 }
 
-/** Build an .xlsx buffer for this store's products. Image columns store S3 keys (not local paths). */
+/** Absolute public URL for a catalog key (so Ashwa / another host can download on import). */
+function absImgUrl(key: string | null | undefined) {
+  const rel = imgUrl(key);
+  if (!rel) return "";
+  if (/^https?:\/\//i.test(rel)) return rel;
+  return `${siteUrl()}${rel.startsWith("/") ? "" : "/"}${rel}`;
+}
+
+/** Build an .xlsx buffer for this store's products. Image columns use public URLs (Woo-style). */
 export async function exportProductsXlsx(store: Pick<Store, "id" | "code" | "handle">) {
   const products = (await query<Record<string, unknown>>("SELECT * FROM store_products WHERE store_id=? ORDER BY id DESC", [store.id])).map(hydrateProduct);
   const cats = await query<{ id: number; name: string }>("SELECT id, name FROM store_categories WHERE store_id=?", [store.id]);
@@ -51,8 +65,8 @@ export async function exportProductsXlsx(store: Pick<Store, "id" | "code" | "han
       p.compare_price ?? "",
       p.stock ?? "",
       p.low_stock ?? "",
-      p.images.join(" | "),
-      p.video ?? "",
+      p.images.map((k) => absImgUrl(k)).filter(Boolean).join(" | "),
+      p.video ? absImgUrl(p.video) || p.video : "",
       p.gst_rate ?? "",
       p.hsn ?? "",
       p.ship_box?.w ?? "",
@@ -60,7 +74,7 @@ export async function exportProductsXlsx(store: Pick<Store, "id" | "code" | "han
       p.ship_box?.b ?? "",
       p.ship_box?.h ?? "",
       p.affiliate_url ?? "",
-      p.size_chart ?? "",
+      p.size_chart ? absImgUrl(p.size_chart) || p.size_chart : "",
       p.slug,
       opts[0]?.name ?? "",
       opts[0]?.values?.join(", ") ?? "",
@@ -96,24 +110,158 @@ function get(row: ExcelJS.CellValue[], i: number | null) {
   return String(v).trim();
 }
 
-function parseKeys(raw: string, storeCode: string, kind: string) {
-  return raw.split(/[|,]/).map((s) => s.trim()).filter(Boolean)
-    .map((s) => {
-      // Accept full img proxy URLs that embed the key, else treat as key.
-      const m = s.match(/(?:catalog|media)\/(VISHNU\d{5,10}\/[a-z]+\/[\w.-]+)/i);
-      if (m) return `catalog/${m[1]}`.replace(/^catalog\//, s.includes("catalog/") ? "catalog/" : "");
-      return s;
-    })
-    .filter((k) => isCatalogKey(k, storeCode, kind));
+/** Pull a catalog key out of a cell (raw key or /api/catalog/img?k=…). */
+function extractCatalogKey(ref: string): string | null {
+  const t = ref.trim();
+  if (!t) return null;
+  // isCatalogKey is typed as `k is string` — avoid `if (isCatalogKey(t))` which narrows string → never.
+  if (isCatalogKey(t as unknown)) return t;
+  try {
+    const u = new URL(t, "http://local.invalid");
+    const k = u.searchParams.get("k");
+    if (k && isCatalogKey(k as unknown)) return k;
+  } catch { /* ignore */ }
+  const m = t.match(/(?:catalog)\/(VISHNU\d{5,10}\/[a-z]+\/[\w.-]+)/i);
+  if (m) {
+    const key = `catalog/${m[1]}`;
+    return isCatalogKey(key as unknown) ? key : null;
+  }
+  return null;
 }
 
-/** Import products from an .xlsx buffer. Images must already be S3 catalog keys for this store. */
+type IngestStats = { downloaded: number; failed: number; reused: number };
+
+async function fetchRemoteBytes(url: string): Promise<Buffer | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": "VishnuitProductImport/1.0" },
+      signal: AbortSignal.timeout(45_000),
+      redirect: "follow",
+    });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > 500 ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveImageBytes(
+  store: Store,
+  bin: Buffer,
+  kind: "product" | "banner",
+  maxEdge: number,
+): Promise<string | null> {
+  if (!s3Configured()) return null;
+  try {
+    const { data: out, info } = await sharp(bin)
+      .rotate()
+      .resize({ width: maxEdge, height: maxEdge, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer({ resolveWithObject: true });
+    const full = await storageProblem(store, out.length);
+    if (full) return null;
+    const key = await putObject(catalogKey(store.code, kind), out, "image/webp");
+    await exec(
+      "INSERT IGNORE INTO store_media (store_id, s3_key, kind, bytes, width, height) VALUES (?,?,?,?,?,?)",
+      [store.id, key, kind, out.length, info.width ?? null, info.height ?? null],
+    ).catch(() => {});
+    return key;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Woo-style: keep this store's keys; otherwise download http(s) / copy other catalog keys into this store.
+ * Dedupes within one import via `cache`.
+ */
+async function ingestImageRef(
+  store: Store,
+  ref: string,
+  kind: "product" | "banner",
+  maxEdge: number,
+  cache: Map<string, string | null>,
+  stats: IngestStats,
+): Promise<string | null> {
+  const raw = ref.trim();
+  if (!raw) return null;
+  if (cache.has(raw)) {
+    const hit = cache.get(raw) ?? null;
+    if (hit) stats.reused++;
+    return hit;
+  }
+
+  const embedded = extractCatalogKey(raw);
+  if (embedded && isCatalogKey(embedded, store.code, kind === "banner" ? "[a-z]+" : kind)) {
+    cache.set(raw, embedded);
+    stats.reused++;
+    return embedded;
+  }
+
+  // Same S3 bucket, another store's key → copy bytes (no public download needed).
+  if (embedded && isCatalogKey(embedded) && s3Configured()) {
+    const bin = await getObjectBytes(embedded);
+    if (bin) {
+      const key = await saveImageBytes(store, bin, kind, maxEdge);
+      cache.set(raw, key);
+      if (key) stats.downloaded++;
+      else stats.failed++;
+      return key;
+    }
+  }
+
+  let url = raw;
+  if (!/^https?:\/\//i.test(url)) {
+    // Relative img proxy on this host.
+    if (url.startsWith("/api/catalog/img")) url = `${siteUrl()}${url}`;
+    else {
+      cache.set(raw, null);
+      stats.failed++;
+      return null;
+    }
+  }
+
+  const bin = await fetchRemoteBytes(url);
+  if (!bin) {
+    cache.set(raw, null);
+    stats.failed++;
+    return null;
+  }
+  const key = await saveImageBytes(store, bin, kind, maxEdge);
+  cache.set(raw, key);
+  if (key) stats.downloaded++;
+  else stats.failed++;
+  return key;
+}
+
+async function ingestImageList(
+  store: Store,
+  raw: string,
+  kind: "product" | "banner",
+  maxEdge: number,
+  limit: number,
+  cache: Map<string, string | null>,
+  stats: IngestStats,
+): Promise<string[]> {
+  const parts = raw.split(/[|,]/).map((s) => s.trim()).filter(Boolean).slice(0, limit);
+  const out: string[] = [];
+  for (const p of parts) {
+    const key = await ingestImageRef(store, p, kind, maxEdge, cache, stats);
+    if (key) out.push(key);
+  }
+  return out;
+}
+
+/** Import products from an .xlsx buffer. Remote image URLs are downloaded into this store (Woo-style). */
 export async function importProductsXlsx(store: Store, buf: Buffer) {
   const wb = new ExcelJS.Workbook();
   // exceljs typings lag Node 24 Buffer; runtime accepts ArrayBuffer views.
   await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
   const ws = wb.worksheets[0];
-  if (!ws) return { created: 0, updated: 0, skipped: 0, errors: ["Sheet is empty."], skips: [] as string[] };
+  if (!ws) {
+    return { created: 0, updated: 0, skipped: 0, errors: ["Sheet is empty."], skips: [] as string[], imagesDownloaded: 0, imagesFailed: 0, imagesReused: 0 };
+  }
 
   const headerRow = ws.getRow(1);
   const headers: string[] = [];
@@ -150,7 +298,9 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
     status: idx(headers, ["meta: status", "status"]),
     digital_files: idx(headers, ["meta: digital_files", "digital_files", "downloadable files"]),
   };
-  if (col.name == null) return { created: 0, updated: 0, skipped: 0, errors: ["Missing Name column."], skips: [] as string[] };
+  if (col.name == null) {
+    return { created: 0, updated: 0, skipped: 0, errors: ["Missing Name column."], skips: [] as string[], imagesDownloaded: 0, imagesFailed: 0, imagesReused: 0 };
+  }
 
   const cats = await query<{ id: number; name: string }>("SELECT id, name FROM store_categories WHERE store_id=?", [store.id]);
   const catByName = new Map(cats.map((c) => [c.name.toLowerCase(), c.id]));
@@ -161,6 +311,8 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
   let created = 0, updated = 0, skipped = 0;
   const errors: string[] = [];
   const skips: string[] = [];
+  const imgCache = new Map<string, string | null>();
+  const imgStats: IngestStats = { downloaded: 0, failed: 0, reused: 0 };
 
   for (let r = 2; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
@@ -198,12 +350,14 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
         catByName.set(catLabel.toLowerCase(), category_id);
       }
 
-      const images = parseKeys(get(vals, col.images), store.code, "product").slice(0, 10);
-      // Prefer exact keys; also accept legacy "catalog/…" already validated by isCatalogKey
+      const images = await ingestImageList(store, get(vals, col.images), "product", PRODUCT_IMG_MAX, 10, imgCache, imgStats);
       const videoRaw = get(vals, col.video);
-      const video = videoRaw && isCatalogKey(videoRaw, store.code, "video") ? videoRaw : (parseKeys(videoRaw, store.code, "video")[0] ?? null);
+      const videoKey = extractCatalogKey(videoRaw);
+      const video = videoKey && isCatalogKey(videoKey, store.code, "video") ? videoKey : null;
       const sizeRaw = get(vals, col.size_chart);
-      const size_chart = sizeRaw && isCatalogKey(sizeRaw, store.code) ? sizeRaw : null;
+      const size_chart = sizeRaw
+        ? await ingestImageRef(store, sizeRaw, "banner", SIZE_CHART_MAX, imgCache, imgStats)
+        : null;
       const digital_files = normalizeDigitalFiles(get(vals, col.digital_files), store.code);
 
       const options: { name: string; values: string[] }[] = [];
@@ -280,5 +434,14 @@ export async function importProductsXlsx(store: Store, buf: Buffer) {
     }
   }
 
-  return { created, updated, skipped, errors, skips };
+  return {
+    created,
+    updated,
+    skipped,
+    errors,
+    skips,
+    imagesDownloaded: imgStats.downloaded,
+    imagesFailed: imgStats.failed,
+    imagesReused: imgStats.reused,
+  };
 }

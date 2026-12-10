@@ -2,7 +2,10 @@ import { revalidatePath } from "next/cache";
 import { requireStoreApi } from "@/lib/server/store-auth";
 import { exportProductsXlsx, importProductsXlsx } from "@/lib/server/products-xlsx";
 
-/** Download products as .xlsx (Images / Video / Size chart = S3 catalog keys). */
+/** Large catalogs with remote image download need a long serverless window. */
+export const maxDuration = 300;
+
+/** Download products as .xlsx (Images = public URLs so other hosts can re-import). */
 export async function GET() {
   const a = await requireStoreApi();
   if (a instanceof Response) return a;
@@ -15,7 +18,7 @@ export async function GET() {
   });
 }
 
-/** Import products from .xlsx. Image cells must be this store's S3 catalog keys. */
+/** Import products from .xlsx. Remote image URLs are downloaded into this store (Woo-style). */
 export async function POST(req: Request) {
   const a = await requireStoreApi();
   if (a instanceof Response) return a;

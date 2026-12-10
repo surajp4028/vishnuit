@@ -73,7 +73,10 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
     const j = await r.json().catch(() => ({}));
     setXlsxBusy(false);
     if (!r.ok) { alert(j.error || "Import failed"); return; }
-    alert(`Import done — created ${j.created ?? 0}, updated ${j.updated ?? 0}, skipped ${j.skipped ?? 0}.`);
+    const imgBit = (j.imagesDownloaded || j.imagesFailed)
+      ? ` Photos: ${j.imagesDownloaded ?? 0} downloaded${j.imagesFailed ? `, ${j.imagesFailed} failed` : ""}.`
+      : "";
+    alert(`Import done — created ${j.created ?? 0}, updated ${j.updated ?? 0}, skipped ${j.skipped ?? 0}.${imgBit}`);
     window.location.reload();
   }
   const catName = useMemo(() => Object.fromEntries(flattenTree(categories.map((c) => ({ ...c, parent_id: c.parent_id ?? null, sort: Number(c.sort ?? 0) }))).map((c) => [c.id, c.label])), [categories]);
@@ -193,8 +196,8 @@ export function ProductsPanel({ products, setProducts, categories, setCategories
           <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className={cn(input, "w-auto py-3 text-sm")}>
             <option value="new">Newest</option><option value="name">Name</option><option value="price">Price</option><option value="stock">Stock (low first)</option>
           </select>
-          <button type="button" onClick={exportXlsx} disabled={xlsxBusy || !products.length} title="Export Excel (S3 keys)" className={cn(btnLight, "hidden shrink-0 sm:inline-flex")}><Download className="size-4" /> Export</button>
-          <button type="button" onClick={() => xlsxRef.current?.click()} disabled={xlsxBusy} title="Import Excel" className={cn(btnLight, "hidden shrink-0 sm:inline-flex")}><FileUp className="size-4" /> Import</button>
+          <button type="button" onClick={exportXlsx} disabled={xlsxBusy || !products.length} title="Export Excel (image URLs)" className={cn(btnLight, "hidden shrink-0 sm:inline-flex")}><Download className="size-4" /> Export</button>
+          <button type="button" onClick={() => xlsxRef.current?.click()} disabled={xlsxBusy} title="Import Excel — downloads remote photos" className={cn(btnLight, "hidden shrink-0 sm:inline-flex")}><FileUp className="size-4" /> Import</button>
           <input ref={xlsxRef} type="file" accept=".xlsx,.xlsm" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) importXlsx(f); }} />
           <button onClick={() => { setDupFrom(null); setEdit("new"); }} disabled={full} className={cn(btnDark, "hidden shrink-0 sm:inline-flex")}><Plus className="size-4" /> Add product</button>
         </div>
