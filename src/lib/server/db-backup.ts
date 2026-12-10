@@ -15,6 +15,7 @@ export type DbBackupItem = {
   modified?: string;
   sqlBytes?: number;
   tables?: number;
+  kind: "db";
 };
 
 /** Asia/Kolkata calendar stamp for folder + filename. */
@@ -130,7 +131,7 @@ export async function createDbBackup() {
     tables,
   };
   await putObject(mKey, Buffer.from(JSON.stringify(manifest, null, 2)), "application/json");
-  return { ...manifest, file: key.split("/").pop()!, date };
+  return { ...manifest, file: key.split("/").pop()!, date, kind: "db" as const };
 }
 
 /** List dumps on S3, newest first, grouped conceptually by date folder. */
@@ -149,6 +150,7 @@ export async function listDbBackups(max = 100): Promise<DbBackupItem[]> {
       stamp: m[3],
       bytes: o.size,
       modified: o.modified?.toISOString(),
+      kind: "db",
     });
   }
   items.sort((a, b) => (a.stamp < b.stamp ? 1 : a.stamp > b.stamp ? -1 : 0));

@@ -4,31 +4,38 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { Readable } from "node:stream";
 
 let client: S3Client | null = null;
-const s3 = () =>
-  (client ??= new S3Client({
+let longClient: S3Client | null = null;
+
+function makeClient(requestTimeout: number) {
+  return new S3Client({
     region: process.env.AWS_REGION || "ap-south-1",
     credentials: { accessKeyId: process.env.AWS_ACCESS_KEY_ID || "", secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || "" },
-    // Fail fast instead of hanging a serverless function when S3 is slow/unreachable.
-    // (Options form of NodeHttpHandler — avoids depending on @smithy/node-http-handler directly.)
-    requestHandler: { connectionTimeout: 3000, requestTimeout: 15000 },
-  }));
+    // Options form of NodeHttpHandler — avoids depending on @smithy/node-http-handler directly.
+    requestHandler: { connectionTimeout: 3000, requestTimeout },
+  });
+}
+
+const s3 = () => (client ??= makeClient(15_000));
+/** Longer timeout for big backup ZIP uploads (site + DB). */
+const s3Long = () => (longClient ??= makeClient(120_000));
 
 export const s3Configured = () => Boolean(process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY && process.env.AWS_BUCKET);
 const bucket = () => process.env.AWS_BUCKET!;
 
 /** Private, encrypted upload (KMS when a key is set, else AES256). Returns the object key. */
-export async function putObject(key: string, body: Buffer | Uint8Array, contentType: string) {
+export async function putObject(key: string, body: Buffer | Uint8Array, contentType: string, opts?: { longTimeout?: boolean }) {
   const base = { Bucket: bucket(), Key: key, Body: body, ContentType: contentType };
+  const cli = opts?.longTimeout ? s3Long() : s3();
   const kms = process.env.AWS_KMS_KEY_ID;
   if (kms) {
     try {
-      await s3().send(new PutObjectCommand({ ...base, ServerSideEncryption: "aws:kms", SSEKMSKeyId: kms }));
+      await cli.send(new PutObjectCommand({ ...base, ServerSideEncryption: "aws:kms", SSEKMSKeyId: kms }));
       return key;
     } catch (e) {
       console.error("[s3] kms put failed, retrying with AES256:", (e as Error).message);
     }
   }
-  await s3().send(new PutObjectCommand({ ...base, ServerSideEncryption: "AES256" }));
+  await cli.send(new PutObjectCommand({ ...base, ServerSideEncryption: "AES256" }));
   return key;
 }
 
