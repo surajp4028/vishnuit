@@ -8,6 +8,7 @@ import {
   MAIL_TEMPLATE_META,
   defaultMailTemplate,
   hydrateMailTemplates,
+  previewMailHtml,
   type MailTemplate,
   type MailTemplateKey,
 } from "@/lib/mail-templates";
@@ -103,7 +104,7 @@ export function MailTemplatesEditor({
             <p className="text-sm font-semibold">{current.enabled ? current.subject : "(disabled)"}</p>
           </div>
           {current.enabled ? (
-            <iframe title="Email preview" sandbox="" srcDoc={current.html} className="h-[320px] w-full bg-white" />
+            <iframe title="Email preview" sandbox="" srcDoc={previewMailHtml(current.html)} className="w-full bg-[#f3f3f3]" style={{ height: 760, border: 0 }} />
           ) : (
             <p className="px-4 py-8 text-center text-sm text-muted">This template is turned off.</p>
           )}

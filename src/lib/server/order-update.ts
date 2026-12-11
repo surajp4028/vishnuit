@@ -7,7 +7,7 @@ import { siteUrl } from "@/lib/site";
 import { restock } from "@/lib/server/stock";
 import { ORDER_LABEL, ORDER_STATUSES, type StatusLog } from "@/lib/order-status";
 import { getStoreByHandle } from "@/lib/server/catalog";
-import { renderMailTemplate, storeMailVars, templatesForStore } from "@/lib/server/store-mail-templates";
+import { orderMailItemsHtml, renderMailTemplate, storeMailVars, templatesForStore } from "@/lib/server/store-mail-templates";
 
 const parse = <T,>(v: unknown, d: T): T => { if (v == null) return d; if (typeof v === "string") { try { return JSON.parse(v) as T; } catch { return d; } } return v as T; };
 const closed = (s: string) => s === "cancelled" || s === "returned";
@@ -63,7 +63,7 @@ export async function setOrderPayStatus(store: { id: number; name: string; handl
 }
 
 async function mailStatus(store: { name: string; handle: string }, id: number, st: string) {
-  const row = await queryOne<{ email: string | null; name: string; order_no: string; tracking: unknown }>("SELECT email, name, order_no, tracking FROM store_orders WHERE id=?", [id]);
+  const row = await queryOne<{ email: string | null; name: string; order_no: string; tracking: unknown; items: unknown; items_total: number; shipping: number; discount: number; coupon_code: string | null; subtotal: number; address: string | null }>("SELECT email, name, order_no, tracking, items, items_total, shipping, discount, coupon_code, subtotal, address FROM store_orders WHERE id=?", [id]);
   if (!row?.email) return;
   const full = await getStoreByHandle(store.handle);
   const t = parse<{ courier?: string; number?: string; url?: string } | null>(row.tracking, null);
@@ -91,6 +91,14 @@ async function mailStatus(store: { name: string; handle: string }, id: number, s
     tracking_url: t?.url || "",
     ship_block_html: shipBit,
     status_line_html: line,
+    order_table_html: await orderMailItemsHtml(row.items, {
+      subtotal: Number(row.items_total || 0),
+      shipping: Number(row.shipping || 0),
+      discount: Number(row.discount || 0),
+      coupon: row.coupon_code,
+      total: Number(row.subtotal || 0),
+      address: row.address,
+    }),
   };
   const rendered = renderMailTemplate(templatesForStore(full).order_status, vars);
   if (!rendered) return;
@@ -103,7 +111,7 @@ async function mailStatus(store: { name: string; handle: string }, id: number, s
 }
 
 async function mailPay(store: { name: string; handle: string }, id: number, payStatus: string) {
-  const row = await queryOne<{ email: string | null; name: string; order_no: string }>("SELECT email, name, order_no FROM store_orders WHERE id=?", [id]);
+  const row = await queryOne<{ email: string | null; name: string; order_no: string; items: unknown; items_total: number; shipping: number; discount: number; coupon_code: string | null; subtotal: number; address: string | null }>("SELECT email, name, order_no, items, items_total, shipping, discount, coupon_code, subtotal, address FROM store_orders WHERE id=?", [id]);
   if (!row?.email) return;
   const full = await getStoreByHandle(store.handle);
   const label = PAY_MAIL_LABEL[payStatus] ?? payStatus;
@@ -116,6 +124,14 @@ async function mailPay(store: { name: string; handle: string }, id: number, payS
     order_no: row.order_no,
     pay_label: label,
     track_url: link,
+    order_table_html: await orderMailItemsHtml(row.items, {
+      subtotal: Number(row.items_total || 0),
+      shipping: Number(row.shipping || 0),
+      discount: Number(row.discount || 0),
+      coupon: row.coupon_code,
+      total: Number(row.subtotal || 0),
+      address: row.address,
+    }),
   };
   const rendered = renderMailTemplate(templatesForStore(full).order_payment, vars);
   if (!rendered) return;

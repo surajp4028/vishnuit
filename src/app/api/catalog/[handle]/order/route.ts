@@ -16,8 +16,6 @@ import { str } from "@/lib/server/store-auth";
 import { applyCoupon, couponUses } from "@/lib/server/store-coupons";
 
 class StockError extends Error {}
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
 /** Customer places an order on a merchant's store (COD or UPI with UTR). Prices always come from the database. */
 export async function POST(req: Request, { params }: { params: Promise<{ handle: string }> }) {
   const store = await getStoreByHandle((await params).handle);
@@ -149,10 +147,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
   // Shiprocket auto-push (if the seller turned it on): COD now; online/UPI orders once they're paid. Skip digital-only.
   if (method === "cod" && !digitalOnly) after(async () => { const r = await queryOne<{ id: number }>("SELECT id FROM store_orders WHERE order_no=?", [orderNo]); if (r) await autoPush(store.id, r.id); });
   after(async () => {
-    const { renderMailTemplate, storeMailVars, templatesForStore } = await import("@/lib/server/store-mail-templates");
-    const list = items.map((i) => `<tr><td style="padding:6px 0">${esc(i.name)}${i.variant ? ` (${esc(i.variant)})` : ""} × ${i.qty}</td><td style="text-align:right">₹${(i.price * i.qty).toLocaleString("en-IN")}</td></tr>`).join("");
-    const extra = `${quote.discount ? `<tr><td style="padding:6px 0;color:#666">Discount (${esc(quote.coupon)})</td><td style="text-align:right">− ₹${quote.discount.toLocaleString("en-IN")}</td></tr>` : ""}${quote.shipping ? `<tr><td style="padding:6px 0;color:#666">Shipping</td><td style="text-align:right">₹${quote.shipping.toLocaleString("en-IN")}</td></tr>` : ""}${quote.gst && !quote.inclusive ? `<tr><td style="padding:6px 0;color:#666">GST @ ${quote.rate}%</td><td style="text-align:right">₹${quote.gst.toLocaleString("en-IN")}</td></tr>` : ""}`;
-    const table = `<table style="width:100%;border-collapse:collapse;margin:12px 0">${list}${extra}<tr><td style="padding-top:10px;font-weight:700">Total</td><td style="text-align:right;padding-top:10px;font-weight:700">₹${subtotal.toLocaleString("en-IN")}</td></tr></table>`;
+    const { renderMailTemplate, storeMailVars, templatesForStore, orderMailItemsHtml } = await import("@/lib/server/store-mail-templates");
+    const table = await orderMailItemsHtml(items, {
+      subtotal: itemsTotal,
+      shipping: quote.shipping,
+      discount: quote.discount ?? 0,
+      coupon: quote.coupon ?? applied?.coupon.code ?? null,
+      gst: quote.gst,
+      inclusive: quote.inclusive,
+      total: subtotal,
+      address: digitalOnly ? null : `${shipAddress}\n${stateName(state)}`,
+    });
     const payText = method === "cod" ? "Cash on delivery" : method === "razorpay" ? "Online (Razorpay)" : `UPI — UTR ${utr}`;
     const track = `${siteUrl()}/catalog/@${store.handle}/account`;
     const first = name.trim().split(/\s+/)[0] || "there";
