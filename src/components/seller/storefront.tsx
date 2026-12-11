@@ -137,7 +137,7 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
       )}
 
       {tab === "popup" && (
-        <Section icon={AppWindow} title="Promotional popups" sub="Create offers that appear on your store. Drafts stay hidden until you publish. Save storefront to apply.">
+        <Section icon={AppWindow} title="Promotional popups" sub="Pick a ready-made popup, adjust the copy, and preview it live. Drafts stay hidden until you publish and save.">
           <PopupFields popups={f.popups ?? []} onChange={(popups) => set({ popups })} />
         </Section>
       )}
