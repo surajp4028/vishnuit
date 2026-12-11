@@ -6,6 +6,7 @@ import { cleanGstClasses } from "@/lib/gst-classes";
 import { hydrateAppearance } from "@/lib/store-appearance";
 import { requireStoreApi, str } from "@/lib/server/store-auth";
 import { hydrateMailTemplates } from "@/lib/server/store-mail-templates";
+import { sanitizePopups } from "@/lib/store-popups";
 
 /** Social links must be real https URLs (blocks javascript: and other schemes). */
 const httpsOnly = (u: string) => (/^https:\/\/[^\s/]+\.[^\s]+$/i.test(u) ? u : u && !u.includes(":") && !u.startsWith("/") ? `https://${u.replace(/^\/+/, "")}` : "");
@@ -119,6 +120,10 @@ export async function PATCH(req: Request) {
       guestCheckout: f.guestCheckout !== false,
       reviews: hydrateReviewSettings(f.reviews ?? store.storefront.reviews),
       favicon: f.favicon && ownKey(f.favicon) ? String(f.favicon) : null,
+      share_image: f.share_image === undefined
+        ? (store.storefront.share_image ?? null)
+        : (f.share_image && ownKey(f.share_image) ? String(f.share_image) : null),
+      popups: f.popups === undefined ? (store.storefront.popups ?? []) : sanitizePopups(f.popups, (k) => ownKey(k)),
       wa: (() => { const w = (f.wa ?? {}) as { on?: unknown; number?: unknown }; const d = String(w.number ?? "").replace(/\D/g, ""); const n = d.length === 10 ? `91${d}` : d.length === 12 && d.startsWith("91") ? d : ""; return { on: w.on !== false, number: n }; })(),
       pixels: (() => { const x = (f.pixels ?? {}) as Record<string, unknown>; return { meta: str(x.meta, 20).replace(/\D/g, ""), ga: str(x.ga, 20).toUpperCase() }; })(),
       about: (() => { const a = (f.about ?? {}) as { images?: unknown; heading?: unknown; home?: unknown }; return { images: (Array.isArray(a.images) ? a.images : []).filter((k) => k && ownKey(k)).slice(0, 2).map(String), heading: str(a.heading, 120), home: a.home !== false }; })(),

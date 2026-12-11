@@ -1,9 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, BarChart3, BookOpen, Check, ChevronDown, Moon, Palette, Loader2, MapPin, Megaphone, Images, Plus, MessageCircle, Settings2, Sparkles, Star, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, AppWindow, BarChart3, BookOpen, Check, ChevronDown, Moon, Palette, Loader2, MapPin, Megaphone, Images, Plus, MessageCircle, Settings2, Sparkles, Star, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, btnDark, card, Field, ImagePick, imgUrl, input, Toggle } from "@/components/store/ui";
 import { HIGHLIGHT_ICON_MAP, type HighlightIconKey } from "@/components/catalog/highlight-icons";
+import { emptyPopup, type StorePopup } from "@/lib/store-popups";
+import { PopupFields } from "@/components/seller/storefront-popups";
 
 type Banner = { id: string; key: string; title: string; subtitle: string; cta: string; link: string };
 export type Front = {
@@ -17,6 +19,8 @@ export type Front = {
   closed: { on: boolean; message: string };
   pixels: { meta: string; ga: string };
   favicon: string | null;
+  share_image?: string | null;
+  popups?: StorePopup[];
   wa?: { on: boolean; number: string };
 };
 
@@ -27,11 +31,12 @@ const LOOKS: { k: Front["look"]; name: string; like: string; r: string; pill: st
   { k: "soft", name: "Soft", like: "Friendly & rounded — gifts, plants, bakery", r: "18px", pill: "999px" },
 ];
 
-type TabKey = "design" | "banners" | "offers" | "reviews" | "about" | "more";
+type TabKey = "design" | "banners" | "offers" | "popup" | "reviews" | "about" | "more";
 export type Reviews = { on: boolean; items: { id: string; name: string; place: string; text: string; rating: number; on: boolean }[] };
 const TABS: { k: TabKey; label: string; icon: typeof MapPin }[] = [
   { k: "banners", label: "Banners", icon: Images },
   { k: "offers", label: "Offers & highlights", icon: Megaphone },
+  { k: "popup", label: "Popup", icon: AppWindow },
   { k: "reviews", label: "Reviews", icon: Star },
   { k: "design", label: "Design", icon: Palette },
   { k: "about", label: "About & map", icon: BookOpen },
@@ -94,7 +99,7 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
       <nav className="sticky top-14 z-20 -mx-1 flex gap-1 overflow-x-auto rounded-2xl border border-border bg-card/95 p-1 backdrop-blur [scrollbar-width:none] md:top-[4.5rem]">
         {TABS.map((t) => (
           <button key={t.k} type="button" ref={(el) => { if (el && tab === t.k) el.scrollIntoView({ block: "nearest", inline: "nearest" }); }} onClick={() => pick(t.k)} className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-[13px] font-semibold transition", tab === t.k ? "bg-foreground text-background" : "text-muted hover:bg-foreground/5 hover:text-foreground")}>
-            <t.icon className="size-4" />{t.label}{(t.k === "banners" ? f.banners.length : t.k === "reviews" ? rv.items.length : 0) > 0 && <span className={cn("rounded-full px-1.5 text-[10px]", tab === t.k ? "bg-background/20" : "bg-foreground/10")}>{t.k === "banners" ? f.banners.length : rv.items.length}</span>}
+            <t.icon className="size-4" />{t.label}{(t.k === "banners" ? f.banners.length : t.k === "reviews" ? rv.items.length : t.k === "popup" ? (f.popups?.length ?? 0) : 0) > 0 && <span className={cn("rounded-full px-1.5 text-[10px]", tab === t.k ? "bg-background/20" : "bg-foreground/10")}>{t.k === "banners" ? f.banners.length : t.k === "popup" ? (f.popups?.length ?? 0) : rv.items.length}</span>}
           </button>
         ))}
       </nav>
@@ -122,6 +127,18 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
       {tab === "design" && (
         <Section icon={Images} title="Browser tab icon (favicon)" sub="The small square icon in the browser tab and bookmarks. Empty = your logo is used.">
           <div className="w-28"><ImagePick value={f.favicon} onChange={(k) => set({ favicon: k })} kind="logo" label="Square icon, 512×512" /></div>
+        </Section>
+      )}
+
+      {tab === "design" && (
+        <Section icon={Images} title="WhatsApp / link preview image" sub="Shown when someone shares your store link. Use a wide JPG/PNG (about 1200×630). Empty = first banner or logo.">
+          <div className="w-full max-w-sm"><ImagePick value={f.share_image ?? null} onChange={(k) => set({ share_image: k })} kind="banner" label="Share image 1200×630" aspect="aspect-[1.91/1]" /></div>
+        </Section>
+      )}
+
+      {tab === "popup" && (
+        <Section icon={AppWindow} title="Promotional popups" sub="Create offers that appear on your store. Drafts stay hidden until you publish. Save storefront to apply.">
+          <PopupFields popups={f.popups ?? []} onChange={(popups) => set({ popups })} />
         </Section>
       )}
 

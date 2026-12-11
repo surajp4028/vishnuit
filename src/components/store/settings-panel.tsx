@@ -6,6 +6,8 @@ import { api, btnDark, btnLight, card, Field, ImagePick, input, Toggle } from ".
 import { GST_STATES, stateName } from "@/lib/gst-states";
 import { clothingGstClassPreset, describeGstClass, type GstClass } from "@/lib/gst-classes";
 import { DEFAULT_ORIGIN_STATE, defaultZones, type ShippingZone } from "@/lib/shipping-zones";
+import { MailTemplatesEditor } from "@/components/seller/mail-templates";
+import { hydrateMailTemplates, type MailTemplate, type MailTemplateKey } from "@/lib/mail-templates";
 
 type PageKey = "privacy" | "terms" | "refund" | "shipping";
 export type S = {
@@ -24,7 +26,7 @@ export type S = {
     pixels?: { meta: string; ga: string };
     catalog?: { trashRetentionDays: number };
     googleLogin?: { enabled: boolean };
-    email?: { orderAlerts: boolean; fromName: string };
+    email?: { orderAlerts: boolean; fromName: string; templates?: Record<string, { enabled: boolean; subject: string; html: string; text: string }> };
   };
 };
 type SettingsSection = "profile" | "payments" | "pages" | "tax" | "reviews" | "delivery" | "catalog" | "pixels" | "google" | "smtp";
@@ -51,6 +53,7 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
   const [pixels, setPixels] = useState({ meta: store.storefront?.pixels?.meta ?? "", ga: store.storefront?.pixels?.ga ?? "" });
   const [trashDays, setTrashDays] = useState(Math.min(365, Math.max(1, Number(store.storefront?.catalog?.trashRetentionDays) || 30)));
   const [googleOn, setGoogleOn] = useState(store.storefront?.googleLogin?.enabled !== false);
+  const [mailTemplates, setMailTemplates] = useState<Record<MailTemplateKey, MailTemplate>>(() => hydrateMailTemplates(store.storefront?.email?.templates));
   const [emailPref, setEmailPref] = useState({
     orderAlerts: store.storefront?.email?.orderAlerts !== false,
     fromName: store.storefront?.email?.fromName ?? "",
@@ -113,7 +116,7 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
       : section === "pixels" ? { pixels }
       : section === "catalog" ? { catalog: { trashRetentionDays: trashDays } }
       : section === "google" ? { googleLogin: { enabled: googleOn } }
-      : section === "smtp" ? { email: emailPref }
+      : section === "smtp" ? { email: { ...emailPref, templates: mailTemplates } }
       : { pages: s.pages };
     const r = await api<{ store: S }>("/api/store/settings", "PATCH", body);
     setBusy(false);
@@ -124,7 +127,10 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
       if (r.data.store.storefront?.pixels) setPixels({ meta: r.data.store.storefront.pixels.meta ?? "", ga: r.data.store.storefront.pixels.ga ?? "" });
       if (r.data.store.storefront?.catalog?.trashRetentionDays) setTrashDays(r.data.store.storefront.catalog.trashRetentionDays);
       if (r.data.store.storefront?.googleLogin) setGoogleOn(r.data.store.storefront.googleLogin.enabled !== false);
-      if (r.data.store.storefront?.email) setEmailPref({ orderAlerts: r.data.store.storefront.email.orderAlerts !== false, fromName: r.data.store.storefront.email.fromName ?? "" });
+      if (r.data.store.storefront?.email) {
+        setEmailPref({ orderAlerts: r.data.store.storefront.email.orderAlerts !== false, fromName: r.data.store.storefront.email.fromName ?? "" });
+        setMailTemplates(hydrateMailTemplates(r.data.store.storefront.email.templates));
+      }
       setMsg({ ok: true, t: "Saved — your store is updated." });
     } else setMsg({ ok: false, t: r.data.error || "Could not save." });
   }
@@ -551,12 +557,19 @@ export function SettingsPanel({ store, setStore, section }: { store: S; setStore
       )}
 
       {section === "smtp" && (
-        <div className={cn(card, "space-y-3 p-5")}>
-          <p className="text-sm text-muted">On Vishnuit catalog, order emails are sent by the platform (Resend). Set your alert inbox under Profile → Email. Ashwa self-host uses full SMTP instead.</p>
-          <Toggle on={emailPref.orderAlerts} onChange={(v) => setEmailPref({ ...emailPref, orderAlerts: v })} label="Email me on new orders" sub={emailPref.orderAlerts ? `Alerts go to ${s.contact.email || "Profile → Email"}` : "Off — no new-order email"} />
-          <Field label="From name (shown to shoppers)" hint="Leave empty to use your store name">
-            <input value={emailPref.fromName} onChange={(e) => setEmailPref({ ...emailPref, fromName: e.target.value.slice(0, 120) })} placeholder={s.name || "Your store"} className={input} />
-          </Field>
+        <div className="space-y-4">
+          <div className={cn(card, "space-y-3 p-5")}>
+            <p className="text-sm text-muted">On Vishnuit catalog, order emails are sent by the platform (Resend). Set your alert inbox under Profile → Email. Ashwa self-host uses full SMTP instead.</p>
+            <Toggle on={emailPref.orderAlerts} onChange={(v) => setEmailPref({ ...emailPref, orderAlerts: v })} label="Email me on new orders" sub={emailPref.orderAlerts ? `Alerts go to ${s.contact.email || "Profile → Email"}` : "Off — no new-order email"} />
+            <Field label="From name (shown to shoppers)" hint="Leave empty to use your store name">
+              <input value={emailPref.fromName} onChange={(e) => setEmailPref({ ...emailPref, fromName: e.target.value.slice(0, 120) })} placeholder={s.name || "Your store"} className={input} />
+            </Field>
+          </div>
+          <div>
+            <p className="mb-2 font-display text-lg font-bold">Email templates</p>
+            <p className="mb-3 text-sm text-muted">Edit the subject and message shoppers receive. Save to apply.</p>
+            <MailTemplatesEditor value={mailTemplates} onChange={setMailTemplates} />
+          </div>
         </div>
       )}
 

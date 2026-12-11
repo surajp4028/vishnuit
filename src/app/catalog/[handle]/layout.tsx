@@ -8,6 +8,7 @@ import { StoreFooter } from "@/components/catalog/footer";
 import { AnnounceBar } from "@/components/catalog/announce-bar";
 import { ScrollTop } from "@/components/catalog/scroll-top";
 import { StorePixels } from "@/components/catalog/store-pixels";
+import { StorePopups } from "@/components/catalog/store-popups";
 import { flattenTree, withChildren } from "@/lib/category-tree";
 import { appearanceGeneralCss } from "@/lib/store-appearance";
 import type { MenuPick } from "@/components/catalog/chrome";
@@ -78,6 +79,7 @@ export default async function StoreLayout({ children, params }: { children: Reac
         <main>{children}</main>
         <StoreFooter store={s} base={base} logo={logo} categories={cats} appearance={s.storefront.appearance} />
         <WhatsAppFloat number={s.storefront.wa.on ? s.storefront.wa.number || s.contact.whatsapp || "" : ""} store={s.name} />
+        <StorePopups items={s.storefront.popups ?? []} handle={s.handle} />
       </div>
     </CartProvider>
   );

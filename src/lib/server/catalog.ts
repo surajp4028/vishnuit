@@ -121,6 +121,8 @@ export type StoreFront = {
   favicon: string | null;
   /** Optional WhatsApp / OG share image (wide JPG/PNG). Empty = first banner or logo. */
   share_image?: string | null;
+  /** Storefront promotional popups (drafts stay off the shop). */
+  popups: StorePopup[];
   /** Floating WhatsApp button: on/off and an optional number different from the store contact. */
   wa: { on: boolean; number: string };
   /** Ashwa-style header / footer / menus / general chrome (seller Appearance). */
@@ -157,6 +159,8 @@ export const emptyFront = (): StoreFront => ({
   reviews: emptyReviewSettings(),
   pixels: { meta: "", ga: "" },
   favicon: null,
+  share_image: null,
+  popups: [],
   wa: { on: true, number: "" },
   appearance: emptyAppearance(),
   catalog: { trashRetentionDays: 30 },
@@ -174,6 +178,7 @@ export type Store = {
 };
 export type { Product } from "@/lib/catalog-types";
 import type { Product } from "@/lib/catalog-types";
+import { sanitizePopups, type StorePopup } from "@/lib/store-popups";
 export type Category = { id: number; store_id: number; parent_id: number | null; name: string; slug: string; sort: number };
 
 export const PAGE_KEYS = ["privacy", "terms", "refund", "shipping"] as const;
@@ -206,6 +211,8 @@ export function hydrateFront(f: Partial<StoreFront>): StoreFront {
     reviews: hydrateReviewSettings(f.reviews),
     pixels: { meta: f.pixels?.meta ?? "", ga: f.pixels?.ga ?? "" },
     favicon: typeof f.favicon === "string" ? f.favicon : null,
+    share_image: typeof f.share_image === "string" && f.share_image ? f.share_image : null,
+    popups: sanitizePopups(f.popups),
     wa: { on: f.wa?.on !== false, number: typeof f.wa?.number === "string" ? f.wa.number : "" },
     about: { images: Array.isArray(f.about?.images) ? f.about.images.slice(0, 2) : [], heading: f.about?.heading ?? "", home: f.about?.home !== false },
     appearance,

@@ -13,7 +13,7 @@ export default async function SellerStorefront({ searchParams }: { searchParams:
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-extrabold tracking-tight md:text-3xl">Storefront</h1>
-          <p className="mt-1 text-sm text-muted">Hero banners, announcement bar, 4 highlights and the contact map.</p>
+          <p className="mt-1 text-sm text-muted">Hero banners, announcement bar, promotional popups, 4 highlights and the contact map.</p>
         </div>
         <a href={`/catalog/@${store.handle}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-2 text-sm font-semibold">View store</a>
       </div>
