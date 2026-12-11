@@ -77,6 +77,9 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
           rail ? (
             <div>
               <HeroCarousel slides={slides} interval={s.storefront.interval} fallbackLink={`${base}/shop`} frame="sm:aspect-[21/9]" />
+              {s.storefront.marquee?.on !== false && (
+                <OfferMarquee items={(s.storefront.marquee?.items?.length ? s.storefront.marquee.items : DEFAULT_MARQUEE)} />
+              )}
               <div className="mx-auto mt-4 hidden max-w-7xl grid-cols-2 gap-4 px-6 lg:grid">
                 <Link href={`${base}/p/${rail.spot.slug}`} className="group relative isolate block h-52 overflow-hidden rounded-3xl bg-foreground/[.05] text-white">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -100,7 +103,14 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
                 </Link>
               </div>
             </div>
-          ) : <HeroCarousel slides={slides} interval={s.storefront.interval} fallbackLink={`${base}/shop`} />
+          ) : (
+            <>
+              <HeroCarousel slides={slides} interval={s.storefront.interval} fallbackLink={`${base}/shop`} />
+              {s.storefront.marquee?.on !== false && (
+                <OfferMarquee items={(s.storefront.marquee?.items?.length ? s.storefront.marquee.items : DEFAULT_MARQUEE)} />
+              )}
+            </>
+          )
         ) : (
         <div className="relative isolate flex aspect-[4/5] items-end overflow-hidden bg-[#0b0d12] text-white sm:aspect-[21/9] sm:rounded-3xl">
           <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_80%_10%,rgba(212,160,23,.28),transparent_55%),radial-gradient(ellipse_at_10%_90%,rgba(59,130,246,.25),transparent_55%)]" />
@@ -120,11 +130,10 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
           </div>
         </div>
         )}
+        {!slides.length && s.storefront.marquee?.on !== false && (
+          <OfferMarquee items={(s.storefront.marquee?.items?.length ? s.storefront.marquee.items : DEFAULT_MARQUEE)} />
+        )}
       </section>
-
-      {s.storefront.marquee?.on !== false && (
-        <OfferMarquee items={(s.storefront.marquee?.items?.length ? s.storefront.marquee.items : DEFAULT_MARQUEE)} />
-      )}
 
       {perks.length > 0 && (
         <section className="mx-auto max-w-7xl px-3 sm:px-6">
