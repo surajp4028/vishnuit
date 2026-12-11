@@ -1,5 +1,102 @@
 [
   {
+    "slug": "thewealthco",
+    "title": "thewealthco — Streetwear Store",
+    "tagline": "Hoodies, oversized tees and winter drops",
+    "category": "E-commerce",
+    "client": "thewealthco",
+    "year": "2026",
+    "role": "Design & Development",
+    "summary": "A mobile-first streetwear store for hoodies and oversized tees — sharp homepage merchandising, COD/UPI checkout and offer-led campaigns.",
+    "overview": [
+      "thewealthco is a Delhi-based streetwear brand selling hoodies and oversized graphic tees. The storefront opens on a full-bleed winter collection hero with stacked offer modules, category rails and a product grid tuned for fast browsing on phones.",
+      "Checkout supports cash on delivery and UPI, with free-delivery thresholds, coupon codes and trust signals for delivery, quality checks and new arrivals. Product pages and the shop catalogue keep the same square, high-contrast look as the brand.",
+      "Built as a catalog storefront so the team can manage products, offers, pages and campaigns without touching code."
+    ],
+    "highlights": [
+      {
+        "title": "Merchandising homepage",
+        "text": "Hero banners, bestsellers and limited offers above the product grid."
+      },
+      {
+        "title": "COD & UPI checkout",
+        "text": "Payment options Indian shoppers expect, with free-delivery thresholds."
+      },
+      {
+        "title": "Offer-led campaigns",
+        "text": "Coupon codes and sale messaging wired through the storefront."
+      },
+      {
+        "title": "Mobile-first catalogue",
+        "text": "Sharp product cards and category filters for phone shopping."
+      }
+    ],
+    "tools": [
+      "Next.js",
+      "Ashwa catalog",
+      "Razorpay / UPI",
+      "COD",
+      "Responsive UI"
+    ],
+    "url": "https://thewealthco.in/",
+    "cover": "/projects/thewealthco-home.webp",
+    "gallery": [
+      "/projects/thewealthco-1.webp",
+      "/projects/thewealthco-2.webp"
+    ],
+    "featured": true,
+    "sort": -2
+  },
+  {
+    "slug": "creative-by-chance",
+    "title": "Creative by Chance — Design Agency",
+    "tagline": "Brand, print, motion and web in one studio",
+    "category": "Website",
+    "client": "Creative by Chance",
+    "year": "2026",
+    "role": "Design & Development",
+    "summary": "A cinematic agency site for brand identity, print, social, motion and web — built around a film hero, graphic portfolio wall and service practices.",
+    "overview": [
+      "Creative by Chance is an independent graphic design studio covering brand identity, print and packaging, social content, motion and film, websites and commerce. The homepage opens like a screening room: a full-bleed film hero, practice menus and a graphic portfolio wall.",
+      "Service practices are organised for Brand & design, Print & packaging, Social & content, Motion & film, Web experiences, Commerce and Digital growth, each with deep service pages and clear project enquiry paths.",
+      "The build is a custom PHP studio site with portfolio collections, motion reels, toolkit pages and a contact brief flow — ready to go live on creativebychance.com."
+    ],
+    "highlights": [
+      {
+        "title": "Cinema hero",
+        "text": "Film-led homepage with studio reels and playable artwork."
+      },
+      {
+        "title": "Graphic portfolio wall",
+        "text": "Filterable work across brand, print, social and design."
+      },
+      {
+        "title": "Seven practices",
+        "text": "Brand, print, social, motion, web, commerce and growth."
+      },
+      {
+        "title": "Brief-ready contact",
+        "text": "Service-aware enquiry form for print, pixels and motion."
+      }
+    ],
+    "tools": [
+      "PHP",
+      "Custom CMS",
+      "Motion / video",
+      "Responsive UI",
+      "Portfolio system"
+    ],
+    "url": "https://creativebychance.com/",
+    "cover": "/projects/creative-by-chance-home.webp",
+    "gallery": [
+      "/projects/creative-by-chance-1.webp",
+      "/projects/creative-by-chance-2.webp",
+      "/projects/creative-by-chance-3.webp"
+    ],
+    "featured": true,
+    "sort": -1
+  },
+  {
     "slug": "astro-kundli-milan",
     "title": "ASTRO — Kundli & Vedic Astrology",
     "tagline": "Free kundli tools and paid PDF reports",
