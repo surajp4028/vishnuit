@@ -11,7 +11,12 @@ export function StickyColumn({ children, className = "", offset = 128 }: { child
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const calc = () => setTop(Math.min(offset, window.innerHeight - el.offsetHeight - 24));
+    const calc = () => {
+      const header = document.querySelector("header");
+      const clear = header ? Math.ceil(header.getBoundingClientRect().height) + 12 : offset;
+      const fitted = Math.min(offset, window.innerHeight - el.offsetHeight - 24);
+      setTop(Math.max(fitted, Math.min(offset, clear)));
+    };
     calc();
     const ro = new ResizeObserver(calc);
     ro.observe(el);

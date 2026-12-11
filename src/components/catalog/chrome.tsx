@@ -424,6 +424,7 @@ export function StoreHeader({ base, handle, name, logo, categories, allPick, app
   }, []);
   const path = usePathname();
   const [headerSolid, setHeaderSolid] = useState(false);
+  const [headerStuck, setHeaderStuck] = useState(false);
   const cleanPath = (path || "").replace(/\/$/, "") || "/";
   const isHome = cleanPath === ((base || "").replace(/\/$/, "") || "/")
     || cleanPath === `/catalog/${handle}`
@@ -436,6 +437,13 @@ export function StoreHeader({ base, handle, name, logo, categories, allPick, app
     window.addEventListener("scroll", sync, { passive: true });
     return () => window.removeEventListener("scroll", sync);
   }, [headerOver, path]);
+  useEffect(() => {
+    if (!h.sticky) { setHeaderStuck(false); return; }
+    const sync = () => setHeaderStuck(window.scrollY > 8);
+    sync();
+    window.addEventListener("scroll", sync, { passive: true });
+    return () => window.removeEventListener("scroll", sync);
+  }, [h.sticky, path]);
   const sp = useSearchParams();
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
@@ -481,7 +489,10 @@ export function StoreHeader({ base, handle, name, logo, categories, allPick, app
       headerOver && !headerSolid
         ? "border-b border-transparent bg-transparent text-white [&_a]:text-white [&_button]:text-white [&_span]:text-white -mb-[4.35rem] [text-shadow:0_1px_10px_rgba(0,0,0,.35)]"
         : cn(h.border && "border-b border-border/70", headerOver && headerSolid ? "bg-background/90 backdrop-blur-xl -mb-[4.35rem]" : h.blur ? "bg-background/85 backdrop-blur-xl" : "bg-background"),
-    )}>
+      headerStuck && !(headerOver && !headerSolid) && "bg-background shadow-[0_10px_28px_-22px_rgba(10,15,31,.55)]",
+    )}
+      style={headerStuck && !(headerOver && !headerSolid) ? { backgroundColor: "var(--background)" } : undefined}
+    >
       <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-3 sm:h-16 sm:gap-5 sm:px-6">
         <button onClick={() => setMenu(true)} aria-label="Menu" className="grid size-9 shrink-0 place-items-center rounded-full md:hidden"><Menu className="size-5" /></button>
         <Link href={base || "/"} className="flex min-w-0 shrink-0 items-center">
