@@ -85,6 +85,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ handle:
       rating,
       title: String(b.title ?? ""),
       body: String(b.body ?? ""),
+      media: (b as { media?: unknown }).media,
+      storeCode: store.code,
     });
     return Response.json({ ok: true, pending: result.status === "pending", status: result.status });
   } catch (e) {

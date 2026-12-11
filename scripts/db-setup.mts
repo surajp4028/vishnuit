@@ -110,11 +110,12 @@ for (const sql of [
     rating TINYINT NOT NULL,
     title VARCHAR(120) NULL,
     body VARCHAR(2000) NOT NULL,
+    media TEXT NULL,
     status VARCHAR(12) NOT NULL DEFAULT 'pending',
     verified TINYINT(1) NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uniq_buyer_product (store_id, product_id, customer_id),
+    INDEX buyer_product (store_id, product_id, customer_id),
     INDEX (store_id, product_id, status),
     INDEX (store_id, status, created_at),
     INDEX (store_id, product_id, guest_email)
@@ -123,6 +124,9 @@ for (const sql of [
   "ALTER TABLE store_product_reviews ADD COLUMN guest_name VARCHAR(80) NULL AFTER customer_id",
   "ALTER TABLE store_product_reviews ADD COLUMN guest_email VARCHAR(190) NULL AFTER guest_name",
   "ALTER TABLE store_product_reviews ADD COLUMN verified TINYINT(1) NOT NULL DEFAULT 0 AFTER status",
+  "ALTER TABLE store_product_reviews ADD COLUMN media TEXT NULL AFTER body",
+  "ALTER TABLE store_product_reviews DROP INDEX uniq_buyer_product",
+  "ALTER TABLE store_product_reviews ADD INDEX buyer_product (store_id, product_id, customer_id)",
   "ALTER TABLE store_product_reviews ADD INDEX idx_guest_email (store_id, product_id, guest_email)",
   // Product types: simple / variable / affiliate + optional size chart.
   "ALTER TABLE store_products ADD COLUMN product_type VARCHAR(20) NOT NULL DEFAULT 'simple' AFTER status",

@@ -345,11 +345,12 @@ CREATE TABLE IF NOT EXISTS store_product_reviews (
   rating TINYINT NOT NULL,
   title VARCHAR(120) NULL,
   body VARCHAR(2000) NOT NULL,
+  media TEXT NULL,
   status VARCHAR(12) NOT NULL DEFAULT 'pending',
   verified TINYINT(1) NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uniq_buyer_product (store_id, product_id, customer_id),
+  INDEX buyer_product (store_id, product_id, customer_id),
   INDEX (store_id, product_id, status),
   INDEX (store_id, status, created_at),
   INDEX (store_id, product_id, guest_email)

@@ -15,6 +15,7 @@ type Review = {
   product_name?: string;
   product_slug?: string;
   verified?: boolean;
+  media?: { type: string; url: string }[];
 };
 
 const STATUS_FILTERS = [
@@ -140,6 +141,17 @@ export function BuyerReviewsPanel({ initial }: { initial: Review[] }) {
               </p>
               {r.title && <p className="mt-2 text-sm font-bold">{r.title}</p>}
               <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-foreground/90">{r.body}</p>
+              {!!r.media?.length && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {r.media.map((m) => m.type === "video" ? (
+                    <video key={m.url} src={m.url} controls playsInline preload="metadata" className="h-20 w-32 rounded-lg bg-black object-cover" />
+                  ) : (
+                    <a key={m.url} href={m.url} target="_blank" rel="noopener">
+                      <img src={m.url} alt="" className="size-16 rounded-lg object-cover" />
+                    </a>
+                  ))}
+                </div>
+              )}
               <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3">
                 {r.status !== "approved" && (
                   <button type="button" disabled={busy === r.id} onClick={() => patch(r.id, "approved")} className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-4 py-2 text-xs font-bold text-background disabled:opacity-50">

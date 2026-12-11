@@ -32,7 +32,7 @@ export async function GET(req: Request) {
   const where = ["store_id=?"]; const p: unknown[] = [a.store.id];
   if (url.searchParams.get("videos") === "1" && kind && /^[a-z]+$/.test(kind)) { where.push("(kind=? OR kind='video')"); p.push(kind); }
   else if (kind && /^[a-z]+$/.test(kind)) { where.push("kind=?"); p.push(kind); }
-  else where.push("kind NOT LIKE 'video%'"); // the photo picker never lists videos (or half-finished uploads)
+  else where.push("kind NOT LIKE 'video%' AND kind <> 'review'"); // the photo picker never lists videos or customer review files
   if (before) { where.push("created_at<?"); p.push(before); }
   const rows = await query<Row>(`SELECT s3_key, kind, bytes, width, height, created_at FROM store_media WHERE ${where.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT 60`, p);
   const u = await storageUsage(a.store);

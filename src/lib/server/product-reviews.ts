@@ -1,5 +1,7 @@
 import { exec, query, queryOne } from "@/lib/server/db";
 import type { StoreReviewSettings } from "@/lib/server/catalog";
+import { imgUrl } from "@/lib/catalog-media";
+import { isCatalogKey } from "@/lib/server/s3";
 
 /** Local copy — avoid importing catalog helpers (Turbopack TDZ / cycle with route handlers). */
 function emptyReviewSettings(): StoreReviewSettings {
@@ -42,7 +44,72 @@ export type ProductReview = {
   customer_name?: string;
   product_name?: string;
   product_slug?: string;
+  media: { type: "image" | "video"; url: string; key: string }[];
 };
+
+export type ReviewMedia = { type: "image" | "video"; key: string };
+
+let reviewMediaReady = false;
+
+export async function ensureReviewMediaColumn() {
+  if (reviewMediaReady) return;
+  const cols = await query<{ Field: string }>("SHOW COLUMNS FROM store_product_reviews");
+  if (!cols.some((c) => c.Field === "media")) {
+    await exec("ALTER TABLE store_product_reviews ADD COLUMN media TEXT NULL");
+  }
+  reviewMediaReady = true;
+}
+
+let reviewRepeatReady = false;
+
+export async function ensureReviewRepeatIndex() {
+  if (reviewRepeatReady) return;
+  const idx = await query<{ Non_unique: number }>("SHOW INDEX FROM store_product_reviews WHERE Key_name='uniq_buyer_product'");
+  if (idx.length && Number(idx[0].Non_unique) === 0) {
+    await exec("ALTER TABLE store_product_reviews DROP INDEX uniq_buyer_product, ADD INDEX buyer_product (store_id, product_id, customer_id)");
+  }
+  reviewRepeatReady = true;
+}
+
+function reviewMediaPublic(raw: unknown): ProductReview["media"] {
+  const parsed = typeof raw === "string" ? (() => { try { return JSON.parse(raw) as unknown; } catch { return []; } })() : raw;
+  if (!Array.isArray(parsed)) return [];
+  return parsed.flatMap((item) => {
+    const key = typeof item === "string" ? item : String((item as { key?: string })?.key ?? "");
+    if (!key) return [];
+    const type = (item as { type?: string })?.type === "video" || /\.(mp4|webm|mov)$/i.test(key) ? "video" as const : "image" as const;
+    const url = imgUrl(key);
+    return url ? [{ type, url, key }] : [];
+  }).slice(0, 5);
+}
+
+export async function cleanReviewMedia(storeId: number, storeCode: string, raw: unknown): Promise<ReviewMedia[]> {
+  const items = Array.isArray(raw) ? raw : [];
+  const out: ReviewMedia[] = [];
+  let images = 0;
+  let videos = 0;
+  for (const item of items) {
+    const key = typeof item === "string" ? item : String((item as { key?: string; path?: string })?.key ?? (item as { path?: string })?.path ?? "");
+    if (!isCatalogKey(key, storeCode, "review")) continue;
+    const owned = await queryOne<{ s3_key: string }>(
+      "SELECT s3_key FROM store_media WHERE store_id=? AND s3_key=? AND kind='review' LIMIT 1",
+      [storeId, key],
+    );
+    if (!owned) continue;
+    const video = /\.(mp4|webm|mov)$/i.test(key);
+    if (video) {
+      if (videos >= 1) continue;
+      videos += 1;
+      out.push({ type: "video", key });
+    } else {
+      if (images >= 4) continue;
+      images += 1;
+      out.push({ type: "image", key });
+    }
+    if (out.length >= 5) break;
+  }
+  return out;
+}
 
 export type ReviewCan =
   | { ok: true; needsGuest?: boolean }
@@ -69,6 +136,7 @@ function row(r: Record<string, unknown>): ProductReview {
     body: String(r.body ?? ""),
     status: (String(r.status) as ReviewStatus) || "pending",
     verified: Boolean(Number(r.verified ?? 0) || r.order_id),
+    media: reviewMediaPublic(r.media),
     created_at: String(r.created_at),
     customer_name: customerName || guestName || undefined,
     product_name: r.product_name == null ? undefined : String(r.product_name),
@@ -88,6 +156,7 @@ function decideStatus(cfg: StoreReviewSettings, rating: number): ReviewStatus {
 
 /** Public approved reviews for a product + aggregate. */
 export async function listApprovedReviews(storeId: number, productId: number, limit = 40) {
+  await ensureReviewMediaColumn();
   const lim = Math.max(1, Math.min(100, Math.floor(limit) || 40));
   const rows = await query<Record<string, unknown>>(
     `SELECT r.*, u.name customer_name FROM store_product_reviews r
@@ -109,6 +178,7 @@ export async function listApprovedReviews(storeId: number, productId: number, li
 
 /** Seller moderation list (optional status + rating filters). */
 export async function listStoreReviews(storeId: number, opts?: { status?: string; rating?: number }) {
+  await ensureReviewMediaColumn();
   const st = opts?.status && ["pending", "approved", "hidden"].includes(opts.status) ? opts.status : null;
   const rating = opts?.rating && opts.rating >= 1 && opts.rating <= 5 ? Math.round(opts.rating) : null;
   const where = ["r.store_id=?"];
@@ -175,18 +245,24 @@ export async function canReviewProduct(opts: {
   const customerId = opts.customerId ?? null;
   const guestEmail = (opts.guestEmail ?? "").trim().toLowerCase() || null;
 
+  await ensureReviewRepeatIndex();
+  const limit = 3;
   if (customerId) {
-    const existing = await queryOne(
-      "SELECT id FROM store_product_reviews WHERE store_id=? AND product_id=? AND customer_id=? LIMIT 1",
+    const existing = await queryOne<{ n: number }>(
+      "SELECT COUNT(*) n FROM store_product_reviews WHERE store_id=? AND product_id=? AND customer_id=?",
       [storeId, productId, customerId],
     );
-    if (existing) return { ok: false, why: "You already reviewed this product.", already: true, code: "already" };
+    if (Number(existing?.n ?? 0) >= limit) {
+      return { ok: false, why: "You can leave up to 3 reviews for this product.", already: true, code: "already" };
+    }
   } else if (guestEmail) {
-    const existing = await queryOne(
-      "SELECT id FROM store_product_reviews WHERE store_id=? AND product_id=? AND LOWER(guest_email)=? LIMIT 1",
+    const existing = await queryOne<{ n: number }>(
+      "SELECT COUNT(*) n FROM store_product_reviews WHERE store_id=? AND product_id=? AND LOWER(guest_email)=?",
       [storeId, productId, guestEmail],
     );
-    if (existing) return { ok: false, why: "You already reviewed this product.", already: true, code: "already" };
+    if (Number(existing?.n ?? 0) >= limit) {
+      return { ok: false, why: "You can leave up to 3 reviews for this product.", already: true, code: "already" };
+    }
   }
 
   if (cfg.who === "anyone") {
@@ -218,6 +294,8 @@ export async function createReview(opts: {
   rating: number;
   title?: string;
   body: string;
+  media?: unknown;
+  storeCode?: string;
 }) {
   const cfg = opts.cfg;
   if (!cfg.enabled) throw new Error("Reviews are turned off for this store.");
@@ -265,11 +343,13 @@ export async function createReview(opts: {
   }
 
   const status = decideStatus(cfg, rating);
+  await ensureReviewMediaColumn();
+  const media = await cleanReviewMedia(opts.storeId, opts.storeCode ?? "", opts.media);
   await exec(
     `INSERT INTO store_product_reviews
-      (store_id, product_id, customer_id, guest_name, guest_email, order_id, rating, title, body, status, verified)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-    [opts.storeId, opts.productId, customerId, guestName, guestEmail, orderId, rating, title, body, status, verified],
+      (store_id, product_id, customer_id, guest_name, guest_email, order_id, rating, title, body, media, status, verified)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [opts.storeId, opts.productId, customerId, guestName, guestEmail, orderId, rating, title, body, JSON.stringify(media), status, verified],
   );
   return { status, verified: Boolean(verified) };
 }
