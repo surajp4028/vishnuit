@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
   const description = (s.about ? s.about.slice(0, 200) : "") || s.tagline || `Shop ${s.name} online — cash on delivery and easy returns.`;
   const shareKey =
     (s.storefront as { share_image?: string | null }).share_image ||
-    s.storefront.banners?.[0]?.key ||
+    s.storefront.banners?.find((b) => b.media !== "video" && !/\.(mp4|webm|mov)(\?|$)/i.test(b.key) && !/^https?:\/\//i.test(b.key))?.key ||
     s.logo_key;
   const ogImage = imgUrl(shareKey || undefined);
   const url = storeAbsUrl(s);

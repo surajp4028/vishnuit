@@ -1,6 +1,6 @@
 import { exec, queryOne } from "@/lib/server/db";
 import { catalogKey, imgUrl } from "@/lib/server/catalog";
-import { isCatalogKey, s3Configured, signedPutUrl } from "@/lib/server/s3";
+import { isCatalogKey, putObject, s3Configured, signedPutUrl } from "@/lib/server/s3";
 import { requireStoreApi } from "@/lib/server/store-auth";
 import { storageProblem } from "@/lib/server/storage";
 import { deleteObject, objectSize } from "@/lib/server/s3";
@@ -8,11 +8,25 @@ import { deleteObject, objectSize } from "@/lib/server/s3";
 const TYPES: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
 const MAX_VIDEO_MB = 50;
 
-/** Step 1: get a signed link to upload a product video straight to S3. */
+/** Step 1: get a signed link to upload a product video straight to S3. Multipart posts store the file on the server when the browser cannot reach storage directly. */
 export async function POST(req: Request) {
   const a = await requireStoreApi();
   if (a instanceof Response) return a;
   if (!s3Configured()) return Response.json({ error: "Uploads are not configured." }, { status: 503 });
+  if ((req.headers.get("content-type") || "").includes("multipart/form-data")) {
+    const form = await req.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!(file instanceof File)) return Response.json({ error: "Choose an MP4, WebM or MOV video." }, { status: 422 });
+    const ext = TYPES[file.type];
+    if (!ext) return Response.json({ error: "Choose an MP4, WebM or MOV video." }, { status: 422 });
+    if (!(file.size > 0) || file.size > MAX_VIDEO_MB * 1024 * 1024) return Response.json({ error: `Video must be under ${MAX_VIDEO_MB} MB.` }, { status: 422 });
+    const full = await storageProblem(a.store, file.size);
+    if (full) return Response.json({ error: full, code: "storage" }, { status: 413 });
+    const key = catalogKey(a.store.code, "video", ext);
+    await putObject(key, Buffer.from(await file.arrayBuffer()), file.type, { longTimeout: true });
+    await exec("INSERT IGNORE INTO store_media (store_id, s3_key, kind, bytes) VALUES (?,?,?,?)", [a.store.id, key, "video", file.size]);
+    return Response.json({ ok: true, key, url: imgUrl(key) });
+  }
   const b = (await req.json().catch(() => ({}))) as { type?: string; size?: number };
   const ext = TYPES[String(b.type)];
   if (!ext) return Response.json({ error: "Choose an MP4, WebM or MOV video." }, { status: 422 });

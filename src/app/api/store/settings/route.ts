@@ -7,6 +7,7 @@ import { hydrateAppearance } from "@/lib/store-appearance";
 import { requireStoreApi, str } from "@/lib/server/store-auth";
 import { hydrateMailTemplates } from "@/lib/server/store-mail-templates";
 import { sanitizePopups } from "@/lib/store-popups";
+import { bannerIsVideo, bannerKeyOk } from "@/lib/catalog-media";
 
 /** Social links must be real https URLs (blocks javascript: and other schemes). */
 const httpsOnly = (u: string) => (/^https:\/\/[^\s/]+\.[^\s]+$/i.test(u) ? u : u && !u.includes(":") && !u.startsWith("/") ? `https://${u.replace(/^\/+/, "")}` : "");
@@ -94,8 +95,8 @@ export async function PATCH(req: Request) {
   if (b.storefront) {
     const f = b.storefront as Record<string, unknown>;
     const linkOk = (l: string) => !l || (l.startsWith("/") && !l.startsWith("//") && !l.includes("\\")) || /^https?:\/\/[^\s]+$/.test(l);
-    const banners = (Array.isArray(f.banners) ? (f.banners as Record<string, unknown>[]) : []).slice(0, 10).filter((x) => ownKey(x.key) && x.key).map((x, i) => ({
-      id: str(x.id, 24) || `b${Date.now().toString(36)}${i}`, key: String(x.key), title: str(x.title, 80), subtitle: str(x.subtitle, 160), cta: str(x.cta, 30), link: str(x.link, 300),
+    const banners = (Array.isArray(f.banners) ? (f.banners as Record<string, unknown>[]) : []).slice(0, 10).filter((x) => bannerKeyOk(String(x.key ?? ""), (k) => Boolean(ownKey(k)))).map((x, i) => ({
+      id: str(x.id, 24) || `b${Date.now().toString(36)}${i}`, key: str(x.key, 800), media: (bannerIsVideo(String(x.key), String(x.media ?? "")) ? "video" : "image") as "image" | "video", title: str(x.title, 80), subtitle: str(x.subtitle, 160), cta: str(x.cta, 30), link: str(x.link, 300),
     }));
     const px = (f.pixels ?? {}) as Record<string, unknown>;
     if (px.meta && !/^\d{10,20}$/.test(String(px.meta).replace(/\D/g, ""))) return Response.json({ error: "Meta Pixel ID should be 15–16 digits." }, { status: 422 });

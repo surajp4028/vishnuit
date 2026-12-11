@@ -1,13 +1,14 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, AppWindow, BarChart3, BookOpen, Check, ChevronDown, Moon, Palette, Loader2, MapPin, Megaphone, Images, Plus, MessageCircle, Settings2, Sparkles, Star, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { api, btnDark, card, Field, ImagePick, imgUrl, input, Toggle } from "@/components/store/ui";
+import { api, btnDark, card, Field, ImagePick, imgUrl, input, Toggle, uploadImage, uploadVideo, MediaPicker } from "@/components/store/ui";
+import { bannerIsVideo, bannerSrc } from "@/lib/catalog-media";
 import { HIGHLIGHT_ICON_MAP, type HighlightIconKey } from "@/components/catalog/highlight-icons";
 import { emptyPopup, type StorePopup } from "@/lib/store-popups";
 import { PopupFields } from "@/components/seller/storefront-popups";
 
-type Banner = { id: string; key: string; title: string; subtitle: string; cta: string; link: string };
+type Banner = { id: string; key: string; media?: "image" | "video"; title: string; subtitle: string; cta: string; link: string };
 export type Front = {
   banners: Banner[]; interval: number;
   bar: { on: boolean; items: string[] };
@@ -184,7 +185,7 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
       )}
 
       {tab === "banners" && (
-        <Section icon={Images} title="Hero banners" sub="Up to 10 slides — they slide automatically on your home page. Tap a slide to edit it. Best size 2000 × 860.">
+        <Section icon={Images} title="Hero banners" sub="Up to 10 slides. Each slide can be a photo or a video, uploaded or pasted as a link. Tap a slide to edit it.">
           {f.banners.map((b, i) => {
             const open = openBanner === b.id;
             return (
@@ -193,7 +194,12 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
                 <div className="flex items-center gap-3 p-2 sm:p-2.5">
                   <button type="button" onClick={() => setOpenBanner(open ? null : b.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={imgUrl(b.key)!} alt="" className="aspect-[21/9] w-24 shrink-0 rounded-lg bg-foreground/5 object-cover sm:w-32" />
+                    {bannerIsVideo(b.key, b.media) && !/youtube|youtu\.be|vimeo/i.test(b.key)
+                      ? <video src={bannerSrc(b.key)!} muted playsInline className="aspect-[21/9] w-24 shrink-0 rounded-lg bg-black object-cover sm:w-32" />
+                      : bannerIsVideo(b.key, b.media)
+                        ? <span className="grid aspect-[21/9] w-24 shrink-0 place-items-center rounded-lg bg-black text-[10px] font-bold text-white sm:w-32">VIDEO</span>
+                        // eslint-disable-next-line @next/next/no-img-element
+                        : <img src={bannerSrc(b.key)!} alt="" className="aspect-[21/9] w-24 shrink-0 rounded-lg bg-foreground/5 object-cover sm:w-32" />}
                     <span className="min-w-0">
                       <span className="block text-[10.5px] font-bold tracking-[2px] text-muted">SLIDE {i + 1}</span>
                       <span className="block truncate text-sm font-semibold">{b.title || <span className="font-normal text-muted">No heading</span>}</span>
@@ -208,7 +214,7 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
                 </div>
                 {open && (
                   <div className="space-y-3 border-t border-border p-3 sm:p-4">
-                    <ImagePick value={b.key} onChange={(k) => k && setBanner(b.id, { key: k })} kind="banner" label="Image" aspect="aspect-[21/9]" />
+                    <BannerMedia value={b.key} media={b.media} onChange={(key, media) => setBanner(b.id, { key, media })} />
                     <div className="grid gap-3 sm:grid-cols-2">
                       <input value={b.title} onChange={(e) => setBanner(b.id, { title: e.target.value })} placeholder="Heading (optional)" className={input} />
                       <input value={b.subtitle} onChange={(e) => setBanner(b.id, { subtitle: e.target.value })} placeholder="Sub-heading (optional)" className={input} />
@@ -225,7 +231,7 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
               </div>
             );
           })}
-          {f.banners.length < 10 ? <NewBanner onAdd={(key) => { const id = `b${Date.now().toString(36)}`; set({ banners: [...f.banners, { id, key, title: "", subtitle: "", cta: "Shop now", link: "" }] }); setOpenBanner(id); }} /> : <p className="text-center text-xs text-muted">10 slides is the maximum — delete one to add another.</p>}
+          {f.banners.length < 10 ? <NewBanner onAdd={(key, media) => { const id = `b${Date.now().toString(36)}`; set({ banners: [...f.banners, { id, key, media, title: "", subtitle: "", cta: "Shop now", link: "" }] }); setOpenBanner(id); }} /> : <p className="text-center text-xs text-muted">10 slides is the maximum — delete one to add another.</p>}
           {f.banners.length > 1 && (
             <Field label={`Change slide every ${f.interval} seconds`}><input type="range" min={2} max={15} value={f.interval} onChange={(e) => set({ interval: Number(e.target.value) })} className="w-full accent-foreground" /></Field>
           )}
@@ -348,10 +354,57 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
   );
 }
 
-function NewBanner({ onAdd }: { onAdd: (key: string) => void }) {
+function NewBanner({ onAdd }: { onAdd: (key: string, media: "image" | "video") => void }) {
   return (
     <div className="rounded-2xl border-2 border-dashed border-border p-3">
-      <ImagePick value={null} onChange={(k) => k && onAdd(k)} kind="banner" label="Add a slide" aspect="aspect-[21/4]" />
+      <BannerMedia value="" onChange={(key, media) => key && onAdd(key, media)} label="Add a slide" />
+    </div>
+  );
+}
+
+function BannerMedia({ value, media, onChange, label = "Photo or video" }: { value: string; media?: string; onChange: (key: string, media: "image" | "video") => void; label?: string }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [lib, setLib] = useState<"banner" | "video" | null>(null);
+  const [link, setLink] = useState(/^https?:\/\//i.test(value) ? value : "");
+  const video = Boolean(value) && bannerIsVideo(value, media);
+  const src = bannerSrc(value);
+  async function onFile(f: File) {
+    setBusy(true); setErr("");
+    try {
+      if (f.type.startsWith("video/")) onChange((await uploadVideo(f)).key, "video");
+      else onChange((await uploadImage(f, "banner")).key, "image");
+    } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  }
+  return (
+    <div className="space-y-2">
+      <span className="block text-[13px] font-semibold">{label}</span>
+      {src && (video && !/youtube|youtu\.be|vimeo/i.test(value)
+        ? <video src={src} muted playsInline controls className="aspect-[21/9] w-full rounded-2xl bg-black object-cover" />
+        : video
+          ? <p className="rounded-2xl border border-border px-4 py-6 text-center text-sm text-muted">Video link</p>
+          // eslint-disable-next-line @next/next/no-img-element
+          : <img src={src} alt="" className="aspect-[21/9] w-full rounded-2xl object-cover" />)}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">{busy ? "Uploading…" : "Upload photo or video"}</button>
+        <button type="button" disabled={busy} onClick={() => setLib("banner")} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold">Choose photo</button>
+        <button type="button" disabled={busy} onClick={() => setLib("video")} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold">Choose video</button>
+      </div>
+      <div className="flex gap-2">
+        <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Or paste an image or video link" className={cn(input, "py-2.5 text-sm")} />
+        <button type="button" onClick={() => {
+          const v = link.trim();
+          if (!/^https?:\/\/\S+/i.test(v)) { setErr("Paste a link that starts with http:// or https://"); return; }
+          setErr("");
+          onChange(v, bannerIsVideo(v) ? "video" : "image");
+        }} className="shrink-0 rounded-full bg-foreground px-3 py-1.5 text-xs font-semibold text-background">Use link</button>
+      </div>
+      {err && <p className="text-xs text-red-500">{err}</p>}
+      <input ref={fileRef} type="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onFile(f); }} />
+      <MediaPicker open={lib === "banner"} onClose={() => setLib(null)} kind="banner" multiple={false} onPick={(k) => k[0] && onChange(k[0], "image")} />
+      <MediaPicker open={lib === "video"} onClose={() => setLib(null)} kind="video" multiple={false} onPick={(k) => k[0] && onChange(k[0], "video")} />
     </div>
   );
 }

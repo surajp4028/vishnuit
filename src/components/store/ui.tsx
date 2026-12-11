@@ -22,15 +22,25 @@ export async function api<T = Record<string, unknown>>(url: string, method: stri
 export async function uploadVideo(file: File, onProgress?: (pct: number) => void): Promise<{ key: string; url: string }> {
   const sign = await api<{ key: string; url: string; headers: Record<string, string> }>("/api/store/video", "POST", { type: file.type, size: file.size });
   if (!sign.ok) throw new Error(sign.data.error || "Could not start the upload");
-  await new Promise<void>((resolve, reject) => {
-    const x = new XMLHttpRequest();
-    x.open("PUT", sign.data.url);
-    for (const [h, v] of Object.entries(sign.data.headers)) x.setRequestHeader(h, v);
-    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100))); };
-    x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error("Upload failed — please try again.")));
-    x.onerror = () => reject(new Error("Upload blocked — check your connection (or storage CORS settings)."));
-    x.send(file);
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open("PUT", sign.data.url);
+      for (const [h, v] of Object.entries(sign.data.headers)) x.setRequestHeader(h, v);
+      x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100))); };
+      x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error("Upload failed — please try again.")));
+      x.onerror = () => reject(new Error("Upload blocked — check your connection (or storage CORS settings)."));
+      x.send(file);
+    });
+  } catch {
+    const fd = new FormData();
+    fd.append("file", file);
+    const r = await fetch("/api/store/video", { method: "POST", body: fd });
+    const j = (await r.json().catch(() => ({}))) as { key?: string; url?: string; error?: string };
+    if (!r.ok || !j.key) throw new Error(j.error || "Upload failed — please try again.");
+    onProgress?.(100);
+    return { key: j.key, url: j.url || "" };
+  }
   const done = await api<{ key: string; url: string }>("/api/store/video", "PUT", { key: sign.data.key, size: file.size });
   if (!done.ok) throw new Error(done.data.error || "Upload failed");
   onProgress?.(100);

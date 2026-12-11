@@ -13,7 +13,7 @@ export default async function Image({ params }: { params: Promise<{ handle: stri
   const name = s?.name ?? "Online store";
   const reviews = s?.testimonials.on ? s.testimonials.items.filter((t) => t.on) : [];
   const avg = reviews.length ? reviews.reduce((a, t) => a + t.rating, 0) / reviews.length : 0;
-  const [logo, cover] = await Promise.all([pngDataUrl(s?.logo_key, 400), pngDataUrl(s?.storefront.banners[0]?.key ?? s?.banner_key, 700)]);
+  const [logo, cover] = await Promise.all([pngDataUrl(s?.logo_key, 400), pngDataUrl(s?.storefront.banners.find((b) => b.media !== "video" && !/^https?:\/\//i.test(b.key) && !b.key.includes("/video/"))?.key ?? s?.banner_key, 700)]);
   return new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", background: "#0b0d12", color: "#fff", fontFamily: "sans-serif" }}>

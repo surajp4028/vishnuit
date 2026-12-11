@@ -6,6 +6,7 @@ import { HeroCarousel } from "@/components/catalog/hero-carousel";
 import { withChildren } from "@/lib/category-tree";
 import { HIGHLIGHT_ICON_MAP } from "@/components/catalog/highlight-icons";
 import { getStoreByHandle, getStoreCategories, getStoreProducts, imgUrl, storeBase } from "@/lib/server/catalog";
+import { bannerIsVideo, bannerSrc } from "@/lib/catalog-media";
 import { query } from "@/lib/server/db";
 import { ProductCard } from "@/components/catalog/product-card";
 
@@ -33,7 +34,7 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
   const perks = s.storefront.highlights.filter((h) => h.on && h.title).slice(0, 4);
   // Home-banner settings field fills the carousel when the seller hasn't added slide banners yet.
   const slides = (() => {
-    const fromBanners = s.storefront.banners.map((x) => ({ ...x, url: imgUrl(x.key)! })).filter((x) => x.url);
+    const fromBanners = s.storefront.banners.map((x) => ({ ...x, url: bannerSrc(x.key)!, media: bannerIsVideo(x.key, x.media) ? "video" as const : "image" as const })).filter((x) => x.url);
     if (fromBanners.length) return fromBanners;
     const home = imgUrl(s.banner_key);
     return home ? [{ id: "home-banner", key: s.banner_key || "", title: "", subtitle: "", cta: "", link: `${base}/shop`, url: home }] : [];
@@ -70,14 +71,13 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
   return (
     <>
       {/* hero */}
-      <section className="mx-auto max-w-7xl sm:px-6 sm:pt-5">
+      <section className="w-full sm:pt-4">
         {slides.length ? (
           rail ? (
-            // Desktop: banners + a side rail (spotlight product, offer) so the hero isn't one flat strip.
-            <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-4">
-              <HeroCarousel slides={slides} interval={s.storefront.interval} fallbackLink={`${base}/shop`} frame="sm:aspect-[21/9] lg:aspect-[2/1]" />
-              <div className="hidden min-h-0 flex-col gap-4 lg:flex">
-                <Link href={`${base}/p/${rail.spot.slug}`} className="group relative isolate block min-h-0 flex-1 overflow-hidden rounded-3xl bg-foreground/[.05] text-white">
+            <div>
+              <HeroCarousel slides={slides} interval={s.storefront.interval} fallbackLink={`${base}/shop`} frame="sm:aspect-[21/9]" />
+              <div className="mx-auto mt-4 hidden max-w-7xl grid-cols-2 gap-4 px-6 lg:grid">
+                <Link href={`${base}/p/${rail.spot.slug}`} className="group relative isolate block h-52 overflow-hidden rounded-3xl bg-foreground/[.05] text-white">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={rail.img} alt={rail.spot.name} className="absolute inset-0 -z-10 size-full object-cover transition duration-700 group-hover:scale-105" />
                   <span className="absolute inset-0 -z-10 bg-gradient-to-t from-black/75 via-black/10 to-transparent" />
@@ -88,7 +88,7 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
                     <span className="mt-1 flex items-baseline gap-2 text-[15px]"><b>{rupee(rail.spot.price)}</b>{rail.spot.compare_price && rail.spot.compare_price > rail.spot.price ? <span className="text-xs text-white/60 line-through">{rupee(rail.spot.compare_price)}</span> : null}</span>
                   </span>
                 </Link>
-                <Link href={rail.second.href} className="group relative isolate flex min-h-0 flex-1 flex-col justify-end overflow-hidden rounded-3xl bg-[#0b0d12] p-5 text-white">
+                <Link href={rail.second.href} className="group relative isolate flex h-52 flex-col justify-end overflow-hidden rounded-3xl bg-[#0b0d12] p-5 text-white">
                   <span className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_90%_0%,rgba(255,63,108,.4),transparent_60%),radial-gradient(ellipse_at_0%_100%,rgba(212,160,23,.3),transparent_60%)]" />
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {rail.second.img && <img src={rail.second.img} alt="" className="absolute -top-4 -right-6 -z-10 h-[78%] rotate-6 rounded-2xl object-cover opacity-60 shadow-2xl transition duration-700 group-hover:rotate-3" />}
@@ -123,13 +123,27 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
 
       {perks.length > 0 && (
         <section className="mx-auto max-w-7xl px-3 sm:px-6">
-          <div className={`mt-4 grid grid-cols-2 gap-2 sm:mt-6 sm:gap-3 ${perks.length === 4 ? "lg:grid-cols-4" : perks.length === 3 ? "lg:grid-cols-3" : ""}`}>
+          <div className="mt-4 flex gap-5 overflow-x-auto border-y border-border py-4 sm:mt-6">
             {perks.map((x) => { const I = HIGHLIGHT_ICON_MAP[x.icon] ?? BadgeCheck; return (
-              <div key={x.title} className="flex items-center gap-3 rounded-2xl border border-border px-3 py-3 sm:px-4 sm:py-4">
-                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-foreground/[.05] sm:size-10"><I className="size-[18px] text-foreground/75" /></span>
-                <span className="min-w-0"><span className="block text-[12.5px] leading-tight font-semibold sm:text-[13.5px]">{x.title}</span>{x.sub && <span className="mt-0.5 block text-[11px] leading-tight text-muted sm:text-xs">{x.sub}</span>}</span>
+              <div key={x.title} className="flex min-w-[12rem] flex-1 items-center gap-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-foreground/[.05]"><I className="size-[18px] text-foreground/75" /></span>
+                <span className="min-w-0"><span className="block text-[11px] font-bold tracking-[1.4px] uppercase sm:text-[12px]">{x.title}</span>{x.sub && <span className="mt-0.5 block text-[11px] leading-tight text-muted">{x.sub}</span>}</span>
               </div>
             ); })}
+          </div>
+        </section>
+      )}
+
+      {products.filter((p) => p.images[0]).length >= 3 && (
+        <section className="mx-auto mt-8 max-w-7xl px-3 sm:mt-10 sm:px-6">
+          <div className="flex gap-2.5 overflow-x-auto pb-1">
+            {products.filter((p) => p.images[0]).slice(0, 8).map((p) => (
+              <Link key={p.id} href={`${base}/p/${p.slug}`} className="relative w-[46%] shrink-0 overflow-hidden bg-[#111] text-white sm:w-[22%] lg:w-[16.5%]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={imgUrl(p.images[0])!} alt={p.name} className="aspect-[3/4] w-full object-cover" />
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2.5 pt-6 pb-2.5 text-xs font-semibold">{p.name}</span>
+              </Link>
+            ))}
           </div>
         </section>
       )}

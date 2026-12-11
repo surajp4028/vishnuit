@@ -67,7 +67,7 @@ export type StoreTestimonials = { on: boolean; items: Testimonial[] };
 export const emptyTestimonials = (): StoreTestimonials => ({ on: false, items: [] });
 export const HIGHLIGHT_ICONS = ["truck", "shield", "rotate", "message", "gift", "star", "sparkles", "leaf", "badge", "clock", "package", "heart"] as const;
 export type HighlightIcon = (typeof HIGHLIGHT_ICONS)[number];
-export type StoreBanner = { id: string; key: string; title: string; subtitle: string; cta: string; link: string };
+export type StoreBanner = { id: string; key: string; media?: "image" | "video"; title: string; subtitle: string; cta: string; link: string };
 /** Who may leave a product review on the PDP. Default matches the old hardcoded gate. */
 export type ReviewWho = "anyone" | "customers" | "verified";
 export type StoreReviewSettings = {
@@ -460,7 +460,7 @@ export function storeForOwner(s: Store, plans: Record<PlanKey, PlanDef>) {
     logo: imgUrl(s.logo_key), logo_key: s.logo_key, banner: imgUrl(s.banner_key), banner_key: s.banner_key,
     size_chart: imgUrl(s.size_chart_key), size_chart_key: s.size_chart_key,
     contact: s.contact, pages: s.pages, tax: s.tax, testimonials: s.testimonials,
-    storefront: { ...s.storefront, banners: s.storefront.banners.map((b) => ({ ...b, url: imgUrl(b.key) })) },
+    storefront: { ...s.storefront, banners: s.storefront.banners.map((b) => ({ ...b, url: /^https?:\/\//i.test(b.key) ? b.key : imgUrl(b.key) })) },
     pageDefaults: Object.fromEntries(PAGE_KEYS.map((k) => [k, policyTemplate(k, s)])) as Record<(typeof PAGE_KEYS)[number], string>,
     payments: { cod: s.payments.cod, upi: { ...s.payments.upi, qr: imgUrl(s.payments.upi.qr_key) }, razorpay: { on: s.payments.razorpay.on, key_id: s.payments.razorpay.key_id, hasSecret: Boolean(s.payments.razorpay.secret_enc) } },
     plan: s.plan, effectivePlan: plan, planName: plans[plan].name, limit: plans[plan].limit,
