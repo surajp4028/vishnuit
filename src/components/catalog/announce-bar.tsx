@@ -16,9 +16,9 @@ export function AnnounceBar({ items }: { items: string[] }) {
   if (!n) return null;
   return (
     <div className="overflow-hidden bg-[#0a0b10] text-white" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
-      <div className="mx-auto flex h-8 max-w-3xl min-w-0 items-center gap-1 px-2 sm:h-9 sm:gap-2">
+      <div className="mx-auto flex h-8 max-w-3xl min-w-0 items-center justify-center gap-1 px-2 sm:h-9 sm:w-max sm:max-w-[min(36rem,calc(100%-2rem))] sm:gap-1.5">
         {n > 1 && <button type="button" onClick={() => setI((x) => (x - 1 + n) % n)} aria-label="Previous offer" className="grid size-7 shrink-0 place-items-center rounded-full text-white/60 transition hover:bg-white/10 hover:text-white"><ChevronLeft className="size-4" /></button>}
-        <div className="relative h-full min-w-0 flex-1 overflow-hidden">
+        <div className="relative h-full min-w-0 flex-1 overflow-hidden sm:w-[20rem] sm:flex-none">
           {items.map((t, k) => (
             <span
               key={k}

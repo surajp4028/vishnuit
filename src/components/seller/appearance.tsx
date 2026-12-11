@@ -315,6 +315,7 @@ export function AppearanceEditor({
                 <input type="range" min={90} max={180} value={h.logo_width} onChange={(e) => setHeader({ logo_width: Number(e.target.value) })} className="mt-2 w-full" />
               </label>
               <Toggle on={h.sticky} onChange={(v) => setHeader({ sticky: v })} label="Sticky on scroll" sub="Header stays while browsing" />
+              <Toggle on={Boolean(h.transparent)} onChange={(v) => setHeader({ transparent: v })} label="Transparent header" sub="On the home page the header sits over the banner, with light text. It turns solid after scroll." />
             </Section>
           </div>
 

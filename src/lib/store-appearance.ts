@@ -41,6 +41,7 @@ export type AppearHeader = {
   layout: "logo_left" | "logo_center" | "compact" | "builder";
   logo_width: number;
   sticky: boolean;
+  transparent: boolean;
   blur: boolean;
   border: boolean;
   search: "icon" | "expanded" | "hidden";
@@ -178,6 +179,7 @@ export function defaultAppearHeader(): AppearHeader {
     layout: "logo_left",
     logo_width: 130,
     sticky: true,
+    transparent: false,
     blur: true,
     border: true,
     search: "expanded",
@@ -439,6 +441,7 @@ export function hydrateAppearance(raw: unknown, lookFallback?: "sharp" | "minima
       layout,
       logo_width: Math.min(180, Math.max(90, Math.round(Number(h.logo_width) || 130))),
       sticky: h.sticky !== false,
+      transparent: Boolean(h.transparent),
       blur: h.blur !== false,
       border: h.border !== false,
       search,

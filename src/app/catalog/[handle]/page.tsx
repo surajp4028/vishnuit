@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowRight, BadgeCheck, MessageCircle, ShoppingBag, Sparkles, Truck, Wallet } from "lucide-react";
 import { Testimonials } from "@/components/catalog/testimonials";
 import { HeroCarousel } from "@/components/catalog/hero-carousel";
+import { DEFAULT_MARQUEE, OfferMarquee } from "@/components/catalog/offer-marquee";
 import { withChildren } from "@/lib/category-tree";
 import { HIGHLIGHT_ICON_MAP } from "@/components/catalog/highlight-icons";
 import { getStoreByHandle, getStoreCategories, getStoreProducts, imgUrl, storeBase } from "@/lib/server/catalog";
@@ -121,13 +122,17 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
         )}
       </section>
 
+      {s.storefront.marquee?.on !== false && (
+        <OfferMarquee items={(s.storefront.marquee?.items?.length ? s.storefront.marquee.items : DEFAULT_MARQUEE)} />
+      )}
+
       {perks.length > 0 && (
         <section className="mx-auto max-w-7xl px-3 sm:px-6">
-          <div className="mt-4 flex gap-5 overflow-x-auto border-y border-border py-4 sm:mt-6">
+          <div className={`mt-4 grid grid-cols-2 gap-2 sm:mt-6 sm:gap-3 ${perks.length === 4 ? "lg:grid-cols-4" : perks.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
             {perks.map((x) => { const I = HIGHLIGHT_ICON_MAP[x.icon] ?? BadgeCheck; return (
-              <div key={x.title} className="flex min-w-[12rem] flex-1 items-center gap-3">
+              <div key={x.title} className="flex items-center gap-3 rounded-2xl border border-border px-3 py-3 sm:px-4 sm:py-4">
                 <span className="grid size-9 shrink-0 place-items-center rounded-full bg-foreground/[.05]"><I className="size-[18px] text-foreground/75" /></span>
-                <span className="min-w-0"><span className="block text-[11px] font-bold tracking-[1.4px] uppercase sm:text-[12px]">{x.title}</span>{x.sub && <span className="mt-0.5 block text-[11px] leading-tight text-muted">{x.sub}</span>}</span>
+                <span className="min-w-0"><span className="block text-[12.5px] leading-tight font-semibold sm:text-[13.5px]">{x.title}</span>{x.sub && <span className="mt-0.5 block text-[11px] leading-tight text-muted sm:text-[12px]">{x.sub}</span>}</span>
               </div>
             ); })}
           </div>
@@ -136,6 +141,13 @@ export default async function StoreHome({ params }: { params: Promise<{ handle: 
 
       {products.filter((p) => p.images[0]).length >= 3 && (
         <section className="mx-auto mt-8 max-w-7xl px-3 sm:mt-10 sm:px-6">
+          <div className="mb-4 flex items-end justify-between">
+            <div>
+              <p className="text-[11px] font-bold tracking-[4px] text-muted">THE EDIT</p>
+              <h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">Shop the look</h2>
+            </div>
+            <Link href={`${base}/shop`} className="text-[13px] font-semibold text-muted hover:text-foreground">See all</Link>
+          </div>
           <div className="flex gap-2.5 overflow-x-auto pb-1">
             {products.filter((p) => p.images[0]).slice(0, 8).map((p) => (
               <Link key={p.id} href={`${base}/p/${p.slug}`} className="relative w-[46%] shrink-0 overflow-hidden bg-[#111] text-white sm:w-[22%] lg:w-[16.5%]">

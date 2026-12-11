@@ -12,6 +12,7 @@ type Banner = { id: string; key: string; media?: "image" | "video"; title: strin
 export type Front = {
   banners: Banner[]; interval: number;
   bar: { on: boolean; items: string[] };
+  marquee?: { on: boolean; items: string[] };
   highlights: { icon: HighlightIconKey; title: string; sub: string; on: boolean }[];
   map: { on: boolean; query: string; zoom: number };
   about: { images: string[]; heading: string; home?: boolean };
@@ -181,6 +182,27 @@ export function StorefrontEditor({ initial, address, handle, reviews, initialTab
           ))}
           {f.bar.items.length < 6 && <button type="button" onClick={() => set({ bar: { on: true, items: [...f.bar.items, ""] } })} className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border py-3 text-sm font-semibold text-muted hover:text-foreground"><Plus className="size-4" /> Add message</button>}
           <p className="text-xs text-muted">Tip: only mention coupon codes that you actually honour for your customers.</p>
+        </Section>
+      )}
+
+      {tab === "offers" && (
+        <Section icon={Sparkles} title="Scrolling offers" sub="A continuous strip under the hero. Add, edit, or remove lines. They scroll on their own.">
+          {(() => {
+            const mq = f.marquee ?? { on: true, items: ["Free delivery on orders above ₹999", "Cash on delivery available", "Easy exchanges within 7 days", "Quality checked before packing", "Secure UPI and card payments", "New styles added every week"] };
+            const items = mq.items.length ? mq.items : ["Free delivery on orders above ₹999", "Cash on delivery available", "Easy exchanges within 7 days", "Quality checked before packing", "Secure UPI and card payments", "New styles added every week"];
+            return (
+              <>
+                <Toggle on={mq.on !== false} onChange={(v) => set({ marquee: { on: v, items } })} label="Show scrolling offers" sub={mq.on !== false ? "Visible under the home banner" : "Hidden"} />
+                {items.map((t, i) => (
+                  <div key={i} className="flex gap-2">
+                    <input value={t} maxLength={80} onChange={(e) => set({ marquee: { on: mq.on !== false, items: items.map((x, j) => (j === i ? e.target.value : x)) } })} placeholder="e.g. Free delivery on orders above ₹999" className={input} />
+                    <button type="button" onClick={() => set({ marquee: { on: mq.on !== false, items: items.filter((_, j) => j !== i) } })} aria-label="Remove line" className="grid size-12 shrink-0 place-items-center rounded-2xl text-red-500 hover:bg-red-500/10"><Trash2 className="size-4" /></button>
+                  </div>
+                ))}
+                {items.length < 12 && <button type="button" onClick={() => set({ marquee: { on: true, items: [...items, ""] } })} className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border py-3 text-sm font-semibold text-muted hover:text-foreground"><Plus className="size-4" /> Add line</button>}
+              </>
+            );
+          })()}
         </Section>
       )}
 

@@ -423,6 +423,19 @@ export function StoreHeader({ base, handle, name, logo, categories, allPick, app
     fetch("/api/account/me").then((r) => r.json()).then((j) => { const n: string = j?.user?.name || ""; if (j?.user) setMe(n.split(/\s+/).map((w: string) => w[0]).slice(0, 2).join("").toUpperCase() || "ME"); }).catch(() => {});
   }, []);
   const path = usePathname();
+  const [headerSolid, setHeaderSolid] = useState(false);
+  const cleanPath = (path || "").replace(/\/$/, "") || "/";
+  const isHome = cleanPath === ((base || "").replace(/\/$/, "") || "/")
+    || cleanPath === `/catalog/${handle}`
+    || cleanPath === `/catalog/@${handle}`;
+  const headerOver = Boolean(h.transparent) && isHome;
+  useEffect(() => {
+    if (!headerOver) { setHeaderSolid(false); return; }
+    const sync = () => setHeaderSolid(window.scrollY > 36);
+    sync();
+    window.addEventListener("scroll", sync, { passive: true });
+    return () => window.removeEventListener("scroll", sync);
+  }, [headerOver, path]);
   const sp = useSearchParams();
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
@@ -462,7 +475,13 @@ export function StoreHeader({ base, handle, name, logo, categories, allPick, app
   const showMobileSearchBtn = h.mobile.show_search && h.search !== "hidden";
 
   return (
-    <header className={cn("z-40", h.sticky && "sticky top-0", h.border && "border-b border-border/70", h.blur ? "bg-background/85 backdrop-blur-xl" : "bg-background")}>
+    <header className={cn(
+      "z-40 transition-colors",
+      h.sticky && "sticky top-0",
+      headerOver && !headerSolid
+        ? "border-b border-transparent bg-transparent text-white [&_a]:text-white [&_button]:text-white [&_span]:text-white -mb-[4.35rem] [text-shadow:0_1px_10px_rgba(0,0,0,.35)]"
+        : cn(h.border && "border-b border-border/70", headerOver && headerSolid ? "bg-background/90 backdrop-blur-xl -mb-[4.35rem]" : h.blur ? "bg-background/85 backdrop-blur-xl" : "bg-background"),
+    )}>
       <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-3 sm:h-16 sm:gap-5 sm:px-6">
         <button onClick={() => setMenu(true)} aria-label="Menu" className="grid size-9 shrink-0 place-items-center rounded-full md:hidden"><Menu className="size-5" /></button>
         <Link href={base || "/"} className="flex min-w-0 shrink-0 items-center">

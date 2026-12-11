@@ -102,6 +102,7 @@ export function hydrateReviewSettings(raw: unknown): StoreReviewSettings {
 export type StoreFront = {
   banners: StoreBanner[]; interval: number;
   bar: { on: boolean; items: string[] };
+  marquee: { on: boolean; items: string[] };
   highlights: { icon: HighlightIcon; title: string; sub: string; on: boolean }[];
   map: { on: boolean; query: string; zoom: number };
   /** home = show the "Our story" block on the home page (default on). */
@@ -141,6 +142,7 @@ export type StoreFront = {
 export const emptyFront = (): StoreFront => ({
   banners: [], interval: 5,
   bar: { on: true, items: ["Free delivery on orders above ₹1,500"] },
+  marquee: { on: true, items: [] },
   highlights: [
     { icon: "truck", title: "Cash on delivery", sub: "Pay when it arrives", on: true },
     { icon: "shield", title: "Secure checkout", sub: "100% safe payments", on: true },
@@ -202,6 +204,10 @@ export function hydrateFront(f: Partial<StoreFront>): StoreFront {
     banners: Array.isArray(f.banners) ? f.banners : [],
     interval: Number(f.interval) >= 2 ? Number(f.interval) : d.interval,
     bar: { ...d.bar, ...(f.bar ?? {}) },
+    marquee: {
+      on: f.marquee?.on !== false,
+      items: Array.isArray(f.marquee?.items) ? f.marquee.items.map(String).filter(Boolean).slice(0, 12) : [],
+    },
     highlights: Array.isArray(f.highlights) && f.highlights.length ? f.highlights : d.highlights,
     map: { ...d.map, ...(f.map ?? {}) },
     look: appearance.general.look || look,

@@ -113,6 +113,10 @@ export async function PATCH(req: Request) {
     storefront = {
       banners, interval: Math.min(15, Math.max(2, Math.round(Number(f.interval) || 5))),
       bar: { on: Boolean(bar.on), items: (Array.isArray(bar.items) ? bar.items : []).map((x) => str(x, 120)).filter(Boolean).slice(0, 6) },
+      marquee: (() => {
+        const m = (f.marquee ?? store.storefront.marquee ?? { on: true, items: [] }) as { on?: unknown; items?: unknown };
+        return { on: Boolean(m.on), items: (Array.isArray(m.items) ? m.items : []).map((x) => str(x, 80)).filter(Boolean).slice(0, 12) };
+      })(),
       highlights: hl.length ? hl : store.storefront.highlights,
       map: { on: map.on !== false, query: str(map.query, 300), zoom: Math.min(20, Math.max(3, Math.round(Number(map.zoom) || 15))) },
       look: appearance.general.look || look,
