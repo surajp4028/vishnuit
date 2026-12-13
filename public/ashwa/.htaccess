@@ -1,0 +1,42 @@
+# Ashwa — default Apache rules (XAMPP htdocs/ashwa, cPanel public_html, or any subfolder).
+# Serves the store from public/ and keeps code, config and storage off the web.
+# Updates never overwrite this file once it exists, so your own edits are safe.
+
+Options -Indexes
+DirectoryIndex index.php index.html
+
+# htdocs denies every .zip before rewrite runs. Allow only this folder's
+# theme archives; the rewrite rules below still block every other zip.
+<FilesMatch "^[a-z0-9-]+\.zip$">
+    AuthMerging Off
+    Require all granted
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Hidden files (.env, .git …) and private folders are never served.
+    RewriteRule (^|/)\.(?!well-known/) - [F,L]
+    RewriteRule ^(config|includes|templates|storage|migrations|schema|bin|dist)(/|$) - [F,L]
+    # Theme and plugin zips in public/ are downloadable. Every other archive stays blocked.
+    RewriteRule ^(themes/[a-z0-9-]+\.zip)$ public/$1 [END]
+    RewriteRule ^public/themes/[a-z0-9-]+\.zip$ - [END]
+    RewriteRule ^(plugins/[a-z0-9-]+\.zip)$ public/$1 [END]
+    RewriteRule ^public/plugins/[a-z0-9-]+\.zip$ - [END]
+    RewriteRule \.(md|log|sql|zip|lock)$ - [F,L]
+
+    # Installer
+    RewriteRule ^install/?$ install/index.php [L]
+    RewriteRule ^install/ - [L]
+
+    # Already pointing inside public/
+    RewriteRule ^public/ - [L]
+
+    # Everything else is the store and seller panel in public/.
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+<IfModule !mod_rewrite.c>
+    # Without mod_rewrite, open the store at …/public/ instead.
+    RedirectMatch 302 ^(.*?)/?$ $1/public/
+</IfModule>

@@ -1,0 +1,9 @@
+{
+  "name": "Shiprocket",
+  "slug": "shiprocket",
+  "version": "1.0.0",
+  "author": "Ashwa",
+  "description": "Push orders, book a courier, and print labels with this store’s Shiprocket account. Connect it on Shipping.",
+  "settings": "seller/shipping.php",
+  "embed": "Shipping"
+}

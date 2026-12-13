@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#061433"/>
+      <stop offset="0.48" stop-color="#0c2d6e"/>
+      <stop offset="1" stop-color="#1a56d6"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef3fb"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#020814" flood-opacity="0.38"/>
+    </filter>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#bg)"/>
+  <circle cx="1320" cy="160" r="320" fill="#4d8dff" opacity="0.22"/>
+  <circle cx="120" cy="900" r="240" fill="#8eb6ff" opacity="0.1"/>
+  <path d="M96 250h46c18 0 32 11 32 26 0 12-7 20-17 23l21 29h-20l-18-26H118v26H96V250zm18 18v18h20c8 0 13-4 13-9s-5-9-13-9h-20z" fill="#fff"/>
+  <text x="168" y="292" fill="#d6e4ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="28" font-weight="700" letter-spacing="3.2">ONLINE CHECKOUT</text>
+  <text x="92" y="430" fill="#ffffff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="108" font-weight="700">Razorpay</text>
+  <text x="96" y="500" fill="#c9d8f5" font-family="ui-sans-serif, system-ui, sans-serif" font-size="32">Cards, UPI, and netbanking. Keys live in Settings → Payments.</text>
+  <g font-family="ui-sans-serif, system-ui, sans-serif" font-size="22" font-weight="700">
+    <rect x="96" y="560" width="132" height="52" rx="26" fill="#ffffff" opacity="0.14"/>
+    <text x="128" y="593" fill="#fff">UPI</text>
+    <rect x="244" y="560" width="150" height="52" rx="26" fill="#ffffff" opacity="0.14"/>
+    <text x="278" y="593" fill="#fff">Cards</text>
+    <rect x="410" y="560" width="210" height="52" rx="26" fill="#ffffff" opacity="0.14"/>
+    <text x="444" y="593" fill="#fff">Netbanking</text>
+  </g>
+  <g filter="url(#soft)">
+    <rect x="980" y="168" width="500" height="664" rx="36" fill="url(#shine)"/>
+  </g>
+  <text x="1020" y="250" fill="#6b7690" font-family="ui-sans-serif, system-ui, sans-serif" font-size="22" font-weight="700" letter-spacing="1.4">PAY ONLINE</text>
+  <text x="1020" y="330" fill="#101828" font-family="ui-sans-serif, system-ui, sans-serif" font-size="64" font-weight="700">₹2,499</text>
+  <text x="1020" y="378" fill="#667085" font-family="ui-sans-serif, system-ui, sans-serif" font-size="22">Order #1048 · free delivery</text>
+  <rect x="1020" y="430" width="420" height="72" rx="18" fill="#f3f6fb"/>
+  <circle cx="1062" cy="466" r="14" fill="#1a56d6"/>
+  <text x="1092" y="474" fill="#101828" font-family="ui-sans-serif, system-ui, sans-serif" font-size="24" font-weight="700">UPI</text>
+  <text x="1360" y="474" fill="#667085" font-family="ui-sans-serif, system-ui, sans-serif" font-size="20">name@okhdfc</text>
+  <rect x="1020" y="522" width="420" height="72" rx="18" fill="#f8fafc" stroke="#e6ebf2"/>
+  <circle cx="1062" cy="558" r="14" fill="none" stroke="#c5cedd" stroke-width="3"/>
+  <text x="1092" y="566" fill="#101828" font-family="ui-sans-serif, system-ui, sans-serif" font-size="24" font-weight="700">Card</text>
+  <rect x="1020" y="680" width="420" height="84" rx="22" fill="#1a56d6"/>
+  <text x="1178" y="732" fill="#ffffff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="28" font-weight="700">Pay ₹2,499</text>
+</svg>

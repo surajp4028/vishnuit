@@ -1,0 +1,33 @@
+{
+  "name": "Roar",
+  "slug": "vega",
+  "version": "1.0.0",
+  "author": "Ashwa",
+  "description": "Default Ashwa storefront. Homepage, pages, blog, shop, and account templates share one header and footer.",
+  "screenshot": "screenshot.png",
+  "icon": "icon.png",
+  "text_domain": "vega",
+  "supports": ["coded_front", "design_style", "appearance_screens"],
+  "assets": {
+    "styles": ["css/vishnuit-tw.css", "css/ashwa-extras.css"],
+    "scripts": ["js/wishlist.js", "js/announce-bar.js", "js/card-images.js", "js/product-video.js", "js/store-popups.js", "js/store-chrome.js"],
+    "served_from": "public/assets"
+  },
+  "templates": [
+    "front-page.php",
+    "home.php",
+    "page.php",
+    "single.php",
+    "archive.php",
+    "archive-product.php",
+    "single-product.php",
+    "404.php",
+    "index.php",
+    "header.php",
+    "footer.php"
+  ],
+  "page_templates": {
+    "default": "Theme default",
+    "full_width": "Full width"
+  }
+}

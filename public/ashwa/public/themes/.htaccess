@@ -1,0 +1,6 @@
+# Theme zips are meant to be downloaded. The htdocs rule blocks every .zip;
+# this folder opts back in, and only for zip files.
+AuthMerging Off
+<FilesMatch "\.zip$">
+    Require all granted
+</FilesMatch>

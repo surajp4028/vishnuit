@@ -1,0 +1,99 @@
+body.ashwa-builder {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+}
+body.ashwa-builder #root {
+  height: 100%;
+}
+body.ashwa-builder {
+  background: #1f2124 !important;
+  color: #d5d8dc;
+  font-family: Roboto, Arial, Helvetica, sans-serif;
+}
+.ashwa-builder {
+  font-family: Roboto, Arial, Helvetica, sans-serif;
+  color: #d5d8dc;
+  background: #1f2124;
+}
+.ashwa-store {
+  background: var(--background, #fff);
+  color: var(--foreground, #0a0f1f);
+  font-family: var(--font-sans, Inter, system-ui, sans-serif);
+}
+.ashwa-studio .e-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 78px;
+  padding: 12px 6px 10px;
+  background: #2a2d32;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: #d5d8dc;
+  cursor: grab;
+  text-align: center;
+}
+.ashwa-studio .e-tile:hover {
+  background: #34383e;
+  border-color: #e2498a;
+  box-shadow: 0 0 0 1px rgba(226, 73, 138, 0.35);
+}
+.ashwa-studio .e-tile span {
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 500;
+}
+.ashwa-studio .e-side input,
+.ashwa-studio .e-side select,
+.ashwa-studio .e-side textarea {
+  background: #141517;
+  color: #f3f4f6;
+  border: 1px solid #34383e;
+  border-radius: 3px;
+  min-height: 28px;
+}
+.ashwa-studio .e-side input[type="color"] {
+  padding: 0;
+  min-height: 28px;
+}
+@keyframes ashwa-land {
+  from { outline: 2px solid #e2498a; }
+  to { outline-color: transparent; }
+}
+.ashwa-land { animation: ashwa-land .4s ease; }
+.ashwa-store [data-kind="section"]:has([data-home-testimonials]) {
+  background: var(--background, #fff) !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+.ashwa-store [data-kind="section"]:has([data-home-testimonials]) > div {
+  max-width: none !important;
+}
+@keyframes ashwa-save {
+  from { transform: translateX(-40%); }
+  to { transform: translateX(40%); }
+}
+.ashwa-builder *,
+.ashwa-builder *::before,
+.ashwa-builder *::after {
+  box-sizing: border-box;
+}
+.ashwa-builder button,
+.ashwa-builder input,
+.ashwa-builder select,
+.ashwa-builder textarea {
+  font: inherit;
+}
+.ashwa-builder ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.ashwa-builder ::-webkit-scrollbar-thumb {
+  background: rgba(20, 22, 28, 0.22);
+  border-radius: 99px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}

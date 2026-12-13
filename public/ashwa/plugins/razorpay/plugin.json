@@ -1,0 +1,9 @@
+{
+  "name": "Razorpay",
+  "slug": "razorpay",
+  "version": "1.1.0",
+  "author": "Ashwa",
+  "description": "Cards, UPI, and netbanking through this store’s Razorpay account. The keys and the on/off switch are embedded in Settings → Payments.",
+  "settings": "seller/settings.php?tab=payments",
+  "embed": "Settings → Payments"
+}
