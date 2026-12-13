@@ -18,5 +18,9 @@
     "paths": { "@/*": ["./src/*"] }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts", ".next/dev/types/**/*.ts"],
-  "exclude": ["node_modules"]
+  "exclude": [
+    "node_modules",
+    // Ashwa Page Builder is a separate Vite app; runtime uses public/ashwa/public/builder/*.js
+    "public/ashwa/builder"
+  ]
 }
