@@ -21,7 +21,7 @@ function ashwa_marketplace_manifest_url(): string
     if (defined('ASHWA_CATALOG_URL') && is_string(ASHWA_CATALOG_URL) && ASHWA_CATALOG_URL !== '') {
         return rtrim(ASHWA_CATALOG_URL, '/');
     }
-    return 'https://vishnuit.co.in/api/ashwa/catalog/manifest';
+    return 'https://www.vishnuit.co.in/api/ashwa/catalog/manifest';
 }
 
 /** S3 key helpers (documentation + local path builders). */

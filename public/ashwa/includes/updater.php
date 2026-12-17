@@ -11,7 +11,7 @@ declare(strict_types=1);
  */
 
 if (!defined('ASHWA_UPDATE_URL')) {
-    define('ASHWA_UPDATE_URL', 'https://vishnuit.co.in/api/ashwa/releases/latest');
+    define('ASHWA_UPDATE_URL', 'https://www.vishnuit.co.in/api/ashwa/releases/latest');
 }
 const ASHWA_UPDATE_CHECK_TTL = 3600; // 1h — new releases show on the dashboard within an hour
 const ASHWA_UPDATE_KEEP_BACKUPS = 3;
@@ -135,6 +135,14 @@ function ashwa_maintenance_page(): never
 /* ---------------- Update check (cached 12h) ---------------- */
 
 /** @return array{status:int, body:string, error:string} */
+/** example.com and www.example.com are the same publisher (the apex usually redirects to www). */
+function ashwa_same_host_family(string $a, string $b): bool
+{
+    $a = strtolower($a);
+    $b = strtolower($b);
+    return $a !== '' && ($a === $b || 'www.' . $a === $b || $a === 'www.' . $b);
+}
+
 function ashwa_http_get(string $url, int $timeout, ?string $saveTo = null, ?string $origin = null, int $redirects = 0): array
 {
     $failure = ['status' => 0, 'body' => '', 'error' => 'Untrusted or unavailable package origin.'];
@@ -148,7 +156,7 @@ function ashwa_http_get(string $url, int $timeout, ?string $saveTo = null, ?stri
     $scheme = $parts['scheme'] ?? '';
     $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
     $local = in_array($host, ['localhost', '127.0.0.1'], true);
-    if ($host === '' || $host !== strtolower($trusted['host'] ?? '') || $scheme !== ($trusted['scheme'] ?? '')
+    if ($host === '' || !ashwa_same_host_family($host, (string)($trusted['host'] ?? '')) || $scheme !== ($trusted['scheme'] ?? '')
         || $port !== ($trusted['port'] ?? ($scheme === 'https' ? 443 : 80))
         || ($scheme !== 'https' && !($local && $scheme === 'http'))) {
         return $failure;
@@ -196,6 +204,14 @@ function ashwa_http_get(string $url, int $timeout, ?string $saveTo = null, ?stri
     curl_close($ch);
     if ($fh) {
         fclose($fh);
+    }
+    // Same publisher, other host spelling (vishnuit.co.in → www.vishnuit.co.in): follow for checks and downloads.
+    if ($redirects < 2 && $ok && in_array($status, [301, 302, 303, 307, 308], true) && $next !== '') {
+        $candidate = parse_url($next);
+        if (is_array($candidate) && ($candidate['scheme'] ?? '') === $scheme && !isset($candidate['user']) && !isset($candidate['pass'])
+            && ashwa_same_host_family((string)($candidate['host'] ?? ''), (string)($trusted['host'] ?? ''))) {
+            return ashwa_http_get($next, $timeout, $saveTo, $origin, $redirects + 1);
+        }
     }
     if ($saveTo !== null && $redirects < 2 && $ok && in_array($status, [301, 302, 303, 307, 308], true)) {
         $origins = defined('ASHWA_PACKAGE_DOWNLOAD_ORIGINS') ? (array)ASHWA_PACKAGE_DOWNLOAD_ORIGINS : [];

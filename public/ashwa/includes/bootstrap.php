@@ -6,7 +6,7 @@ declare(strict_types=1);
  */
 
 define('ASHWA_ROOT', dirname(__DIR__));
-define('ASHWA_VERSION', '1.3.1');
+define('ASHWA_VERSION', '1.3.2');
 // Theme the store falls back to when the active theme lacks a template (like WordPress's WP_DEFAULT_THEME).
 // Core code never names a theme; it asks ashwa_theme_file() / ashwa_locate_template().
 define('ASHWA_DEFAULT_THEME', 'roar');

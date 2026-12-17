@@ -18,7 +18,7 @@ function ashwa_fleet_url(): string
     if ($opt !== '') {
         return $opt;
     }
-    $base = preg_replace('#/api/ashwa/releases/latest/?$#i', '', (string)ASHWA_UPDATE_URL) ?: 'https://vishnuit.co.in';
+    $base = preg_replace('#/api/ashwa/releases/latest/?$#i', '', (string)ASHWA_UPDATE_URL) ?: 'https://www.vishnuit.co.in';
     return rtrim($base, '/') . '/api/ashwa/fleet/heartbeat';
 }
 
