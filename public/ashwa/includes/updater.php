@@ -651,6 +651,7 @@ function ashwa_update_step_extract(): array
 function ashwa_update_step_migrate(): array
 {
     $s = ashwa_update_require_state('extract');
+    @touch(ashwa_update_state_file()); // tells the self-healing path this update is being driven right now
     try {
         ashwa_ensure_schema();
         $s['migrations'] = ashwa_run_migrations();
@@ -723,6 +724,47 @@ function ashwa_update_abort(string $reason): void
         }
     }
     ashwa_update_state_clear();
+}
+
+/**
+ * Self-healing: the new code is already in place but nobody finished the update (seller closed the tab,
+ * their login was dropped by the new code, a request timed out). Any request after a short grace period
+ * runs the migrate + finish steps, so the shop never stays on the maintenance page waiting for a person.
+ */
+function ashwa_update_autofinish(): void
+{
+    $s = ashwa_update_state();
+    if (!$s || !in_array((string)($s['step'] ?? ''), ['extract', 'migrate'], true)) {
+        return;
+    }
+    if ((string)($s['to'] ?? '') !== ASHWA_VERSION) {
+        return; // the new files are not what is running; leave it to Tools / the stale cleanup
+    }
+    if (time() - (int)@filemtime(ashwa_update_state_file()) < 45) {
+        return; // the Tools page or the fleet runner is still driving this update
+    }
+    $lock = @fopen(ashwa_update_dir() . '/autofinish.lock', 'c');
+    if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+        return;
+    }
+    try {
+        @set_time_limit(300);
+        ignore_user_abort(true);
+        if ((string)(ashwa_update_state()['step'] ?? '') === 'extract') {
+            ashwa_update_step_migrate(); // rolls back to the previous version itself on failure
+        }
+        if ((string)(ashwa_update_state()['step'] ?? '') === 'migrate') {
+            ashwa_update_step_finish();
+            if (function_exists('ashwa_fleet_heartbeat')) {
+                ashwa_fleet_heartbeat(true, 'ok');
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('[ashwa update autofinish] ' . $e->getMessage());
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
 }
 
 /** Code uploaded by hand (FTP): bring the database up to date on the first request after. */

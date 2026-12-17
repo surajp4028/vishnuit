@@ -295,6 +295,15 @@ function ashwa_ensure_schema(bool $refresh = false): void
             error_log('[ashwa migrate versions] ' . $e->getMessage());
         }
         try {
+            // Deferred by migration 0011 when it ran inside an older updater's process.
+            if ((string)ashwa_option('paid_media_index_pending', '') === '1' && function_exists('ashwa_index_paid_media')) {
+                ashwa_index_paid_media();
+                ashwa_option_delete('paid_media_index_pending');
+            }
+        } catch (Throwable $e) {
+            error_log('[ashwa paid media index] ' . $e->getMessage());
+        }
+        try {
             if (function_exists('ashwa_purge_trashed_products')) {
                 ashwa_purge_trashed_products();
             }

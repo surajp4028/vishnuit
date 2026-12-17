@@ -4,6 +4,12 @@ declare(strict_types=1);
 function ashwa_current_user(): ?array
 {
     $id = $_SESSION['user_id'] ?? null;
+    if ($id && empty($_SESSION['login_rotated']) && ashwa_adopt_session_during_update()) {
+        // A login from before 1.3.0 (no login_rotated flag) stays valid for the one-click update that is
+        // replacing the code under it; the id is rotated now so a planted session id cannot ride along.
+        session_regenerate_id(true);
+        $_SESSION['login_rotated'] = true;
+    }
     if (!$id || empty($_SESSION['login_rotated'])) {
         return null;
     }
@@ -18,6 +24,13 @@ function ashwa_current_user(): ?array
         return null;
     }
     return $u;
+}
+
+/** True only on the updater endpoint while an update started from Tools is in progress. */
+function ashwa_adopt_session_during_update(): bool
+{
+    return defined('ASHWA_UPDATER') && PHP_SAPI !== 'cli' && function_exists('ashwa_update_state')
+        && is_array(ashwa_update_state()) && session_status() === PHP_SESSION_ACTIVE;
 }
 
 function ashwa_login(int $userId, bool $remember = true): void
@@ -92,6 +105,11 @@ function ashwa_require_seller(): array
 {
     $u = ashwa_current_user();
     if (!$u || !in_array($u['role'], ['admin', 'seller'], true)) {
+        if (ashwa_wants_json()) {
+            http_response_code(401);
+            header('Content-Type: application/json; charset=utf-8');
+            exit(json_encode(['ok' => false, 'error' => 'Your login has expired. Sign in again and retry.', 'login' => ashwa_url('seller/login.php')]));
+        }
         ashwa_flash('error', 'Please sign in to continue.');
         ashwa_redirect(ashwa_url('seller/login.php'));
     }

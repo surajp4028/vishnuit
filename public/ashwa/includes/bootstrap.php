@@ -6,7 +6,7 @@ declare(strict_types=1);
  */
 
 define('ASHWA_ROOT', dirname(__DIR__));
-define('ASHWA_VERSION', '1.3.0');
+define('ASHWA_VERSION', '1.3.1');
 // Theme the store falls back to when the active theme lacks a template (like WordPress's WP_DEFAULT_THEME).
 // Core code never names a theme; it asks ashwa_theme_file() / ashwa_locate_template().
 define('ASHWA_DEFAULT_THEME', 'roar');
@@ -79,6 +79,13 @@ if (PHP_SAPI !== 'cli' && !defined('ASHWA_UPDATER')) {
     ashwa_send_security_headers();
 }
 
+if (PHP_SAPI !== 'cli' && !defined('ASHWA_UPDATER') && function_exists('ashwa_update_autofinish')) {
+    try {
+        ashwa_update_autofinish();
+    } catch (Throwable $e) {
+        error_log('[ashwa update autofinish] ' . $e->getMessage());
+    }
+}
 if (PHP_SAPI !== 'cli' && !defined('ASHWA_UPDATER') && ashwa_maintenance_active()) {
     ashwa_maintenance_page();
 }
