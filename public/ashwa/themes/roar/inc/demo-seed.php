@@ -848,6 +848,8 @@ function ashwa_seed_demo_builder_doc(array $slideUrls): array
         ];
     };
     $stack = static function (array $widget, array $sectionDesktop) use ($uid, $styles): array {
+        $wide = !empty($sectionDesktop['_wide']);
+        unset($sectionDesktop['_wide']);
         $col = [
             'id' => $uid('column'),
             'type' => 'column',
@@ -868,7 +870,7 @@ function ashwa_seed_demo_builder_doc(array $slideUrls): array
             ),
             'children' => [$col],
         ];
-        return [
+        $section = [
             'id' => $uid('section'),
             'type' => 'section',
             'name' => 'Section',
@@ -876,6 +878,11 @@ function ashwa_seed_demo_builder_doc(array $slideUrls): array
             'styles' => $styles($sectionDesktop),
             'children' => [$row],
         ];
+        if ($wide) {
+            // Blocks span the screen with a side gap (ashwa-extras.css: .aw-wide).
+            $section['className'] = 'aw-wide';
+        }
+        return $section;
     };
 
     // Always Storefront → Banners. Baking custom URLs made the live slider drift from the Banners screen.
@@ -1000,7 +1007,10 @@ function ashwa_seed_demo_builder_doc(array $slideUrls): array
     ], $styles([]));
 
     // Padding mirrors coded front-page rhythm (mt-16/mt-24 ≈ 32–48), not stacked 48+48 gaps.
-    $white = static fn(array $pad, string $width = 'boxed') => ['maxWidth' => $width, 'padding' => $pad, 'background' => '#ffffff', 'minHeight' => 0];
+    // Content sections are full width with a 32px side gap ("wide"); hero, marquee and reviews run edge to edge.
+    $white = static fn(array $pad, string $width = 'wide') => $width === 'wide'
+        ? ['maxWidth' => 'full', 'padding' => ['t' => $pad['t'], 'r' => 32, 'b' => $pad['b'], 'l' => 32], 'background' => '#ffffff', 'minHeight' => 0, '_wide' => true]
+        : ['maxWidth' => $width, 'padding' => $pad, 'background' => '#ffffff', 'minHeight' => 0];
     // Rhythm: big visual blocks alternate with product rows, so the page never reads as one long grid.
     $nodes = [
         $stack($hero, $white($box(0), 'full')),

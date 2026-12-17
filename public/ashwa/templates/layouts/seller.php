@@ -242,66 +242,145 @@ $storeUrl = ashwa_url();
     </main>
   </div>
 
-  <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 px-1 pt-1.5 pb-[max(8px,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
-    <div class="grid grid-cols-5">
+  <nav class="ashwa-sbar fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 px-1 pt-1.5 pb-[max(8px,env(safe-area-inset-bottom))] backdrop-blur lg:hidden" aria-label="Seller">
+    <div class="ashwa-sbar-inner grid grid-cols-5">
       <?php foreach ($nav as $n): if (!in_array($n['href'], $bottom, true)) continue; $on = $active($n['href']); $badgeN = ($n['badge'] ?? '') === 'orders' ? $newOrders : (($n['badge'] ?? '') === 'reviews' ? $pendingReviews : 0); ?>
-        <a href="<?= e(ashwa_url('seller/' . $n['href'])) ?>" class="relative flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-semibold <?= $on ? 'text-accent' : 'text-muted' ?>">
+        <a href="<?= e(ashwa_url('seller/' . $n['href'])) ?>" <?= $on ? 'aria-current="page"' : '' ?> class="ashwa-sbar-item relative flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-semibold <?= $on ? 'is-on text-accent' : 'text-muted' ?>">
           <?= ashwa_icon($n['icon'], 'size-5') ?><?= e(explode(' ', $n['label'])[0]) ?>
           <?php if (!empty($n['badge']) && $badgeN > 0): ?><span class="absolute top-0 right-[22%] rounded-full bg-red-500 px-1.5 text-[9px] text-white"><?= $badgeN ?></span><?php endif; ?>
         </a>
       <?php endforeach; ?>
-      <button type="button" data-seller-more class="relative flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-semibold <?= in_array($here, $moreHrefs, true) ? 'text-accent' : 'text-muted' ?>">
+      <button type="button" data-seller-more aria-haspopup="dialog" aria-expanded="false" class="ashwa-sbar-item relative flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[10.5px] font-semibold <?= in_array($here, $moreHrefs, true) ? 'is-on text-accent' : 'text-muted' ?>">
         <?= ashwa_icon('more-horizontal', 'size-5') ?>More
-        <?php if ($pendingReviews > 0): ?><span class="absolute top-0 right-[22%] rounded-full bg-red-500 px-1.5 text-[9px] text-white"><?= $pendingReviews ?></span><?php elseif ($updateDot): ?><span class="tl-nav-dot tl-nav-dot-abs" title="Update available"></span><?php endif; ?>
+        <?php if ($pendingReviews + $pendingComments > 0): ?><span class="absolute top-0 right-[22%] rounded-full bg-red-500 px-1.5 text-[9px] text-white"><?= $pendingReviews + $pendingComments ?></span><?php elseif ($updateDot): ?><span class="tl-nav-dot tl-nav-dot-abs" title="Update available"></span><?php endif; ?>
       </button>
     </div>
   </nav>
 
-  <div data-seller-more-sheet hidden class="fixed inset-0 z-50 flex items-end bg-black/40 lg:hidden">
-    <div class="w-full rounded-t-[1.8rem] bg-card p-4 pb-[max(16px,env(safe-area-inset-bottom))]" onclick="event.stopPropagation()">
-      <div class="mb-2 flex items-center justify-between px-2">
-        <p class="font-display font-bold">More</p>
-        <button type="button" data-seller-more-close aria-label="Close" class="grid size-9 place-items-center rounded-full hover:bg-foreground/5"><?= ashwa_icon('x', 'size-4') ?></button>
+  <?php
+    // The More sheet: everything that isn't in the bottom bar, as tiles grouped like the sidebar.
+    $appearIcons = [
+      'appearance-site.php' => 'layout-dashboard', 'appearance-theme-library.php' => 'palette',
+      'appearance-customize.php' => 'sliders-horizontal', 'appearance-plugins.php' => 'unplug',
+      'appearance-general.php' => 'settings-2', 'appearance-header.php' => 'app-window',
+      'appearance-footer.php' => 'layout-grid', 'appearance-menus.php' => 'menu',
+      'appearance-code.php' => 'code', 'appearance-theme-editor.php' => 'pencil',
+    ];
+    $moreGroups = [];
+    foreach ($navGroups as $g) {
+      $plain = [];
+      foreach ($g['items'] as $n) {
+        if (!empty($n['children']) && is_array($n['children'])) {
+          $kids = [];
+          foreach ($n['children'] as $ch) {
+            $kids[] = $ch + ['icon' => $appearIcons[$navFile($ch['href'] ?? '')] ?? ($n['icon'] ?? 'paintbrush')];
+          }
+          $moreGroups[] = ['title' => $n['label'], 'items' => $kids];
+          continue;
+        }
+        if (in_array($n['href'] ?? '', $bottom, true)) continue;
+        $plain[] = $n;
+      }
+      if ($plain) {
+        $moreGroups[] = ['title' => $g['title'] === 'System' ? 'Account & system' : $g['title'], 'items' => $plain];
+      }
+    }
+    // Store pages first, then catalog, account, and the long Appearance list last.
+    usort($moreGroups, static fn($a, $b) => (int)($a['title'] === 'Appearance') <=> (int)($b['title'] === 'Appearance'));
+  ?>
+  <div data-seller-more-sheet hidden class="ashwa-more lg:hidden" role="dialog" aria-modal="true" aria-labelledby="ashwa-more-title">
+    <div class="ashwa-more-panel">
+      <div class="ashwa-more-head">
+        <span class="ashwa-more-grip" aria-hidden="true"></span>
+        <div class="min-w-0 flex-1">
+          <p id="ashwa-more-title" class="ashwa-more-title">Menu</p>
+          <p class="ashwa-more-sub"><?= e($store['name']) ?></p>
+        </div>
+        <button type="button" data-seller-more-close aria-label="Close menu" class="ashwa-more-x"><?= ashwa_icon('x', 'size-4') ?></button>
       </div>
-      <?php foreach ($navGroups as $g): ?>
-        <p class="mt-3 px-4 text-[10px] font-bold tracking-[2px] text-muted/70 uppercase first:mt-0"><?= e($g['title']) ?></p>
-        <?php foreach ($g['items'] as $n):
-          if (!empty($n['children']) && is_array($n['children'])):
-            foreach ($n['children'] as $ch):
-              $on = $active($ch['href'] ?? '');
-        ?>
-          <a href="<?= e(ashwa_url('seller/' . $ch['href'])) ?>" class="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold <?= $on ? 'bg-foreground/5' : '' ?>">
-            <?= ashwa_icon($n['icon'] ?? 'paintbrush', 'size-5 text-muted') ?><span class="flex-1"><?= e($n['label'] . ' · ' . $ch['label']) ?></span>
-          </a>
-        <?php endforeach; continue; endif;
-          if (in_array($n['href'] ?? '', $bottom, true)) continue;
-          $on = $active($n['href'] ?? '');
-          $badgeN = ($n['badge'] ?? '') === 'orders' ? $newOrders : (($n['badge'] ?? '') === 'reviews' ? $pendingReviews : 0);
-        ?>
-          <a href="<?= e(ashwa_url('seller/' . $n['href'])) ?>" class="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold <?= $on ? 'bg-foreground/5' : '' ?>">
-            <?= ashwa_icon($n['icon'], 'size-5 text-muted') ?><span class="flex-1"><?= e($n['label']) ?></span>
-            <?php if (!empty($n['badge']) && $badgeN > 0): ?><span class="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white"><?= $badgeN ?></span><?php endif; ?>
-            <?php if (($n['dot'] ?? '') === 'update' && $updateDot): ?><span class="tl-nav-dot" data-update-dot title="Update available"></span><?php endif; ?>
-          </a>
+      <label class="ashwa-more-search">
+        <?= ashwa_icon('search', 'size-4') ?>
+        <input type="search" data-more-search placeholder="Search the menu" autocomplete="off" enterkeyhint="search" aria-label="Search the menu">
+      </label>
+      <div class="ashwa-more-body">
+        <?php foreach ($moreGroups as $g): ?>
+          <section class="ashwa-more-group" data-more-group>
+            <p class="ashwa-more-label"><?= e($g['title']) ?></p>
+            <div class="ashwa-more-grid">
+              <?php foreach ($g['items'] as $n):
+                $on = $active($n['href'] ?? '');
+                $badgeN = match ($n['badge'] ?? '') {
+                  'orders' => $newOrders,
+                  'reviews' => $pendingReviews,
+                  'comments' => $pendingComments,
+                  default => 0,
+                };
+              ?>
+                <a href="<?= e(ashwa_url('seller/' . $n['href'])) ?>" data-more-item data-label="<?= e(strtolower($g['title'] . ' ' . $n['label'])) ?>" class="ashwa-more-tile<?= $on ? ' is-on' : '' ?>" <?= $on ? 'aria-current="page"' : '' ?>>
+                  <span class="ashwa-more-ico"><?= ashwa_icon($n['icon'] ?? 'layout-grid', 'size-5') ?></span>
+                  <span class="ashwa-more-name"><?= e($n['label']) ?></span>
+                  <?php if ($badgeN > 0): ?><span class="ashwa-more-badge"><?= $badgeN ?></span><?php endif; ?>
+                  <?php if (($n['dot'] ?? '') === 'update' && $updateDot): ?><span class="tl-nav-dot ashwa-more-dot" data-update-dot title="Update available"></span><?php endif; ?>
+                </a>
+              <?php endforeach; ?>
+            </div>
+          </section>
         <?php endforeach; ?>
-      <?php endforeach; ?>
-      <a href="<?= e($storeUrl) ?>" target="_blank" rel="noopener" class="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold"><?= ashwa_icon('external-link', 'size-5 text-muted') ?>View my store</a>
-      <form method="post" action="<?= e(ashwa_url('seller/logout.php')) ?>"><?= ashwa_csrf_field() ?><button type="submit" class="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold text-red-500"><?= ashwa_icon('log-out', 'size-5') ?>Log out</button></form>
+        <p class="ashwa-more-empty" data-more-empty hidden>Nothing matches. Try another word.</p>
+      </div>
+      <div class="ashwa-more-foot">
+        <a href="<?= e($storeUrl) ?>" target="_blank" rel="noopener" class="ashwa-more-btn"><?= ashwa_icon('external-link', 'size-4') ?>View my store</a>
+        <form method="post" action="<?= e(ashwa_url('seller/logout.php')) ?>"><?= ashwa_csrf_field() ?><button type="submit" class="ashwa-more-btn is-danger"><?= ashwa_icon('log-out', 'size-4') ?>Log out</button></form>
+      </div>
     </div>
   </div>
 </div>
 <script>
-document.querySelector('[data-seller-more]')?.addEventListener('click', () => {
-  const s = document.querySelector('[data-seller-more-sheet]');
-  if (s) s.hidden = false;
-});
-document.querySelector('[data-seller-more-close]')?.addEventListener('click', () => {
-  const s = document.querySelector('[data-seller-more-sheet]');
-  if (s) s.hidden = true;
-});
-document.querySelector('[data-seller-more-sheet]')?.addEventListener('click', (e) => {
-  if (e.target === e.currentTarget) e.currentTarget.hidden = true;
-});
+(() => {
+  const sheet = document.querySelector('[data-seller-more-sheet]');
+  const opener = document.querySelector('[data-seller-more]');
+  if (!sheet || !opener) return;
+  const search = sheet.querySelector('[data-more-search]');
+  const closeBtn = sheet.querySelector('[data-seller-more-close]');
+  const filter = (q) => {
+    q = q.trim().toLowerCase();
+    let any = false;
+    sheet.querySelectorAll('[data-more-group]').forEach((g) => {
+      let shown = 0;
+      g.querySelectorAll('[data-more-item]').forEach((a) => {
+        const hit = !q || (a.dataset.label || '').includes(q);
+        a.hidden = !hit;
+        if (hit) shown++;
+      });
+      g.hidden = shown === 0;
+      if (shown) any = true;
+    });
+    const empty = sheet.querySelector('[data-more-empty]');
+    if (empty) empty.hidden = any;
+  };
+  const open = () => {
+    sheet.hidden = false;
+    opener.setAttribute('aria-expanded', 'true');
+    document.documentElement.classList.add('ashwa-more-open');
+    requestAnimationFrame(() => sheet.classList.add('is-open'));
+    sheet.querySelector('.ashwa-more-body')?.scrollTo(0, 0);
+    closeBtn?.focus({ preventScroll: true });
+  };
+  const close = () => {
+    sheet.classList.remove('is-open');
+    opener.setAttribute('aria-expanded', 'false');
+    document.documentElement.classList.remove('ashwa-more-open');
+    const done = () => { sheet.hidden = true; if (search) { search.value = ''; filter(''); } };
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) done(); else setTimeout(done, 200);
+    opener.focus({ preventScroll: true });
+  };
+  opener.addEventListener('click', open);
+  closeBtn?.addEventListener('click', close);
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) close(); });
+  search?.addEventListener('input', () => filter(search.value));
+  window.matchMedia('(min-width: 1024px)').addEventListener?.('change', (m) => { if (m.matches && !sheet.hidden) close(); });
+})();
 document.querySelectorAll('[data-uid-chip]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const uid = btn.getAttribute('data-uid') || '';
