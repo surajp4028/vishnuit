@@ -28,6 +28,16 @@ export async function POST(req: Request) {
     return Response.json({ error: "version must look like 1.2.3" }, { status: 422 });
   }
 
+  // Dev copies (localhost, LAN IPs, .test/.local) still get the latest release but never join the production fleet.
+  if (process.env.NODE_ENV === "production" && isLocalUrl(base_url)) {
+    const latest = await latestRelease();
+    return Response.json({
+      ok: true, created: false, registered: false, pending: null,
+      latest: latest ? publicJson(latest, siteOrigin(req)) : null,
+      server_time: new Date().toISOString(),
+    });
+  }
+
   try {
     const { install, created } = await upsertInstall({
       site_uid, token, version, base_url, endpoint_url, handle, name,
@@ -47,4 +57,15 @@ export async function POST(req: Request) {
     const statusCode = msg === "token mismatch" ? 401 : 400;
     return Response.json({ error: msg }, { status: statusCode });
   }
+}
+
+function isLocalUrl(raw: string): boolean {
+  let host = "";
+  try { host = new URL(raw).hostname.toLowerCase().replace(/^\[|\]$/g, ""); } catch { return true; }
+  if (!host || host === "localhost" || host === "::1" || host === "0.0.0.0") return true;
+  if (/\.(localhost|local|test|lan|internal)$/.test(host) || !host.includes(".")) return true;
+  const m = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
 }
