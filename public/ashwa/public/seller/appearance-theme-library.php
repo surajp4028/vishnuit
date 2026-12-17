@@ -9,7 +9,13 @@ $q = ashwa_str($_GET['q'] ?? '', 80);
 $cat = ashwa_str($_GET['cat'] ?? 'all', 40);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    ashwa_require_owner();
     ashwa_require_csrf();
+    if (($_POST['action'] ?? '') === 'catalog_install') {
+        $result = ashwa_install_catalog_item('theme', ashwa_str($_POST['slug'] ?? '', 40));
+        ashwa_flash($result['ok'] ? 'ok' : 'error', $result['ok'] ? 'Package installed.' : $result['error']);
+        ashwa_redirect(ashwa_url('seller/appearance-theme-library.php'));
+    }
     $action = ashwa_str($_POST['action'] ?? '', 40);
     if ($action === 'upload_theme') {
         $result = ashwa_theme_install_upload($_FILES['theme_zip'] ?? []);
@@ -25,18 +31,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $result = ashwa_theme_delete(ashwa_str($_POST['theme'] ?? '', 40));
         ashwa_flash($result['ok'] ? 'ok' : 'error', $result['ok'] ? 'Theme deleted.' : (string)$result['error']);
     } elseif ($action === 'import_demo') {
-        if (ashwa_active_theme() !== 'vega') {
-            ashwa_flash('error', 'Activate Roar before importing its demo.');
-        } else {
-            try {
-                $seed = ashwa_seed_demo(false, null);
-                ashwa_flash(!empty($seed['ok']) ? 'ok' : 'error', !empty($seed['ok'])
-                    ? 'Roar demo imported — Builder homepage, catalog, pages, blog, reviews & popup are ready.'
-                    : 'Demo import did not finish.');
-            } catch (Throwable $e) {
-                ashwa_flash('error', 'Demo import failed: ' . $e->getMessage());
-            }
+        if ((string)($_POST['confirm'] ?? '') !== '1' || ($_POST['accept'] ?? '') !== '1') {
+            ashwa_redirect(ashwa_url('seller/appearance-theme-library.php?open_demo=1'));
         }
+        try {
+            $seed = ashwa_theme_demo_import();
+            ashwa_flash($seed['ok'] ? 'ok' : 'error', $seed['ok']
+                ? 'Demo imported. Builder homepage, catalog, pages, blog and popup are ready. You can undo it from Themes.'
+                : (string)$seed['error']);
+        } catch (Throwable $e) {
+            ashwa_flash('error', 'Demo import failed: ' . $e->getMessage());
+        }
+    } elseif ($action === 'undo_demo') {
+        $undo = ashwa_theme_demo_undo();
+        ashwa_flash($undo['ok'] ? 'ok' : 'error', $undo['ok']
+            ? ashwa_theme_demo_undo_message($undo)
+            : (string)$undo['error']);
     }
     ashwa_redirect(ashwa_url('seller/appearance-theme-library.php'));
 }
@@ -96,6 +106,7 @@ ob_start();
     </div>
     <div class="ashwa-theme-upload">
       <p>If you have a theme in a .zip format, you may install or update it by uploading it here. Install runs only when the zip has style.css with a Theme Name and real CSS, plus index.php, functions.php, header.php, footer.php, and screenshot.png.</p>
+      <p class="mt-2 text-sm text-muted">Will it run on this shop? Ashwa <?= e(ASHWA_VERSION) ?> — the zip must match the catalog version and SHA-256. What changes? Only the theme folder, not products. How do I go back? Keep the previous zip; uploading it again restores that version after you deactivate the live theme. If trust check fails, the exact SHA-256 and next pin step is shown.</p>
       <form method="post" enctype="multipart/form-data" class="ashwa-theme-drop">
         <?= ashwa_csrf_field() ?>
         <input type="hidden" name="action" value="upload_theme">
@@ -175,7 +186,7 @@ ob_start();
                   <?php elseif ($coming || (string)($th['zip_url'] ?? '') === ''): ?>
                     <button type="button" class="ashwa-theme-install" disabled>Coming soon</button>
                   <?php else: ?>
-                    <a class="ashwa-theme-install" href="<?= e((string)$th['zip_url']) ?>" target="_blank" rel="noopener">Install</a>
+                    <form method="post"><?= ashwa_csrf_field() ?><input type="hidden" name="action" value="catalog_install"><input type="hidden" name="slug" value="<?= e((string)$th['slug']) ?>"><button class="ashwa-theme-install" type="submit">Install</button></form>
                   <?php endif; ?>
                 </div>
               </div>
@@ -197,6 +208,15 @@ ob_start();
         <input id="ashwa-theme-q" name="q" value="<?= e($q) ?>" placeholder="" data-mp-suggest data-mp-items="<?= e(json_encode($themeSuggest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]') ?>">
       </form>
     </div>
+    <?php $demoUndo = ashwa_theme_demo_undo_info(); if ($demoUndo): ?>
+      <div class="ashwa-theme-undo" style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;margin:0 0 16px;padding:12px 16px;border:1px solid var(--border,#e4e7ee);border-radius:12px;background:#fff">
+        <p style="margin:0;font-size:14px"><strong><?= e($demoUndo['title']) ?></strong> was imported<?= $demoUndo['at'] !== '' ? ' on ' . e(date('j M Y, H:i', strtotime($demoUndo['at']) ?: time())) : '' ?>. Undo puts your home, policy pages and settings back and removes the demo products you haven't used.</p>
+        <form method="post" onsubmit="return confirm('Undo the demo import? Home, policy pages and storefront settings go back to how they were before, and demo products, categories, posts and coupons you have not used or edited are deleted.')">
+          <?= ashwa_csrf_field() ?><input type="hidden" name="action" value="undo_demo">
+          <button type="submit" style="border:1px solid var(--border,#e4e7ee);border-radius:999px;padding:8px 14px;font-weight:700;font-size:13px;background:#fff;cursor:pointer">Undo demo import</button>
+        </form>
+      </div>
+    <?php endif; ?>
     <div class="ashwa-theme-grid">
       <?php if (!$shownThemes): ?>
         <p class="ashwa-theme-empty">No installed theme matches that search.</p>
@@ -205,7 +225,7 @@ ob_start();
         $slug = (string)$th['slug'];
         $isActive = $slug === $activeTheme;
         $only = count($installedThemes) <= 1;
-        $canDelete = !$isActive && !$only && $slug !== 'vega';
+        $canDelete = !$isActive && !$only && $slug !== ASHWA_DEFAULT_THEME;
         $shot = ashwa_theme_screenshot_url($th);
         $icon = function_exists('ashwa_theme_icon_url') ? ashwa_theme_icon_url($th) : $shot;
         $name = (string)($th['name'] ?? $slug);
@@ -220,9 +240,9 @@ ob_start();
           data-icon="<?= e($icon) ?>"
           data-active="<?= $isActive ? '1' : '0' ?>"
           data-only="<?= $only ? '1' : '0' ?>"
-          data-builtin="<?= $slug === 'vega' ? '1' : '0' ?>"
+          data-builtin="<?= $slug === ASHWA_DEFAULT_THEME ? '1' : '0' ?>"
           data-delete="<?= $canDelete ? '1' : '0' ?>"
-          data-demo="<?= ($isActive && $slug === 'vega') ? '1' : '0' ?>">
+          data-demo="<?= ($isActive && ashwa_theme_demo($slug)) ? '1' : '0' ?>">
           <button type="button" class="ashwa-theme-shot" data-open-theme>
             <img src="<?= e($shot) ?>" alt="<?= e($name) ?>">
             <img class="ashwa-theme-card-icon" src="<?= e($icon) ?>" alt="">
@@ -230,7 +250,7 @@ ob_start();
           <?php if ($isActive): ?>
             <div class="ashwa-theme-activebar">
               <button type="button" data-open-theme>Active: <?= e($name) ?></button>
-              <a href="<?= e(ashwa_url('seller/appearance-general.php')) ?>">Customize</a>
+              <a href="<?= e(ashwa_url('seller/appearance-customize.php')) ?>">Customize</a>
             </div>
           <?php else: ?>
             <button type="button" class="ashwa-theme-name" data-open-theme><?= e($name) ?></button>
@@ -239,7 +259,10 @@ ob_start();
             <?php if (!$isActive): ?>
               <form method="post"><?= ashwa_csrf_field() ?><input type="hidden" name="action" value="activate_theme"><input type="hidden" name="theme" value="<?= e($slug) ?>"><button type="submit"><?= ashwa_icon('check', 'size-3.5') ?> Activate</button></form>
             <?php endif; ?>
-            <a href="<?= e(ashwa_url()) ?>" target="_blank" rel="noopener"><?= ashwa_icon('eye', 'size-3.5') ?> Preview</a>
+            <a href="<?= e(ashwa_url('?preview_theme=' . rawurlencode($slug))) ?>" target="_blank" rel="noopener"><?= ashwa_icon('eye', 'size-3.5') ?> Preview</a>
+            <?php if ($isActive && ashwa_theme_demo($slug)): ?>
+              <button type="button" data-open-demo>Import demo</button>
+            <?php endif; ?>
           </div>
         </article>
       <?php endforeach; ?>
@@ -264,11 +287,11 @@ ob_start();
             <div><dt>Folder</dt><dd data-drawer-slug></dd></div>
           </dl>
           <div class="ashwa-theme-drawer-links">
-            <a data-drawer-preview hidden href="<?= e(ashwa_url()) ?>" target="_blank" rel="noopener"><?= ashwa_icon('eye', 'size-3.5') ?> Live preview</a>
-            <a data-drawer-customize hidden href="<?= e(ashwa_url('seller/appearance-general.php')) ?>"><?= ashwa_icon('external-link', 'size-3.5') ?> Customize</a>
+            <a data-drawer-preview href="<?= e(ashwa_url()) ?>" target="_blank" rel="noopener"><?= ashwa_icon('eye', 'size-3.5') ?> Preview with catalog</a>
+            <a data-drawer-customize hidden href="<?= e(ashwa_url('seller/appearance-customize.php')) ?>"><?= ashwa_icon('external-link', 'size-3.5') ?> Customize</a>
           </div>
           <form method="post" data-drawer-activate><?= ashwa_csrf_field() ?><input type="hidden" name="action" value="activate_theme"><input type="hidden" name="theme" value=""><button type="submit" class="ashwa-theme-install"><?= ashwa_icon('check', 'size-3.5') ?> Activate</button></form>
-          <form method="post" data-drawer-demo><?= ashwa_csrf_field() ?><input type="hidden" name="action" value="import_demo"><button type="submit">Import demo</button></form>
+          <button type="button" data-open-demo>Import demo</button>
           <div class="ashwa-theme-drawer-foot">
             <p data-drawer-lock></p>
             <form method="post" data-drawer-delete onsubmit="return confirm('Delete this theme? This cannot be undone.')"><?= ashwa_csrf_field() ?><input type="hidden" name="action" value="delete_theme"><input type="hidden" name="theme" value=""><button type="submit"><?= ashwa_icon('trash', 'size-3.5') ?> Delete</button></form>
@@ -277,6 +300,61 @@ ob_start();
         </div>
       </aside>
     </div>
+    <?php $activeDemo = ashwa_theme_demo($activeTheme); $activeName = (string)($current['name'] ?? $activeTheme); ?>
+    <?php if ($activeDemo): ?>
+    <?php
+      $demoShot = $current ? ashwa_theme_screenshot_url($current) : '';
+      $demoChanges = $activeDemo['changes'] ?: ['Home, pages and storefront settings may be replaced.'];
+      $demoUndoLine = '';
+      foreach ($demoChanges as $k => $line) {
+          if (stripos($line, 'undo') === 0) { $demoUndoLine = $line; unset($demoChanges[$k]); }
+      }
+    ?>
+    <div class="ashwa-demo-modal" data-demo-modal hidden>
+      <button type="button" class="ashwa-demo-modal-backdrop" data-demo-close aria-label="Close"></button>
+      <div class="ashwa-demo-modal-card" role="dialog" aria-modal="true" aria-labelledby="ashwa-demo-title">
+        <div class="ashwa-demo-art" aria-hidden="true">
+          <?php if ($demoShot !== ''): ?><img src="<?= e($demoShot) ?>" alt=""><?php endif; ?>
+          <span class="ashwa-demo-art-badge"><?= ashwa_icon('sparkles', 'size-3.5') ?> One-click demo</span>
+        </div>
+        <div class="ashwa-demo-body">
+          <button type="button" class="ashwa-demo-x" data-demo-close aria-label="Close"><?= ashwa_icon('x', 'size-4') ?></button>
+          <p class="ashwa-demo-kicker"><?= e($activeName) ?> · demo content</p>
+          <h2 id="ashwa-demo-title">Import <?= e($activeDemo['title']) ?></h2>
+          <p class="ashwa-demo-lead">See the store the way this theme was designed, then swap in your own photos and products.</p>
+          <ul class="ashwa-demo-gets">
+            <li><?= ashwa_icon('layout-dashboard', 'size-4') ?> Home layout</li>
+            <li><?= ashwa_icon('images', 'size-4') ?> Banners &amp; photos</li>
+            <li><?= ashwa_icon('shopping-bag', 'size-4') ?> Sample products</li>
+            <li><?= ashwa_icon('file-text', 'size-4') ?> Policy pages</li>
+          </ul>
+          <div class="ashwa-demo-scroll">
+            <p class="ashwa-demo-label">What changes</p>
+            <ul class="ashwa-demo-list">
+              <?php foreach ($demoChanges as $line): ?>
+              <li><?= ashwa_icon('check', 'size-3.5') ?><span><?= e($line) ?></span></li>
+              <?php endforeach; ?>
+            </ul>
+            <p class="ashwa-demo-note"><?= ashwa_icon('rotate-ccw', 'size-3.5') ?><span><?= e($demoUndoLine !== '' ? $demoUndoLine : 'You can undo the import from this page.') ?> No plugins are installed.</span></p>
+          </div>
+          <form method="post" data-demo-go>
+            <?= ashwa_csrf_field() ?>
+            <input type="hidden" name="action" value="import_demo">
+            <input type="hidden" name="confirm" value="1">
+            <label class="ashwa-demo-check">
+              <input type="checkbox" name="accept" value="1" required>
+              <span class="ashwa-demo-box" aria-hidden="true"><?= ashwa_icon('check', 'size-3') ?></span>
+              <span>I understand the home, banners, about, contact and policy pages will be replaced.</span>
+            </label>
+            <div class="ashwa-demo-actions">
+              <button type="button" data-demo-close>Cancel</button>
+              <button type="submit" data-demo-submit disabled><?= ashwa_icon('download', 'size-4') ?> Import demo</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+    <?php endif; ?>
   <?php endif; ?>
   <script>
   (function () {
@@ -313,12 +391,15 @@ ob_start();
       drawer.querySelector('[data-drawer-slug]').textContent = card.dataset.slug || '';
       var live = card.dataset.active === '1';
       drawer.querySelector('[data-drawer-state]').textContent = live ? 'Active on the store' : 'Installed';
-      drawer.querySelector('[data-drawer-preview]').hidden = !live;
+      var preview = drawer.querySelector('[data-drawer-preview]');
+      preview.hidden = false;
+      preview.href = <?= json_encode(ashwa_url()) ?> + '?preview_theme=' + encodeURIComponent(card.dataset.slug || '');
+      preview.textContent = live ? 'View live store' : 'Preview with catalog';
       drawer.querySelector('[data-drawer-customize]').hidden = !live;
       var scroller = drawer.querySelector('.ashwa-theme-drawer-scroll');
       if (scroller) scroller.scrollTop = 0;
       var activate = drawer.querySelector('[data-drawer-activate]');
-      var demo = drawer.querySelector('[data-drawer-demo]');
+      var demo = drawer.querySelector('[data-open-demo]');
       var del = drawer.querySelector('[data-drawer-delete]');
       var lock = drawer.querySelector('[data-drawer-lock]');
       activate.hidden = live;
@@ -374,8 +455,99 @@ ob_start();
       node.addEventListener('click', closeTheme);
     });
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape') closeTheme();
+      if (event.key !== 'Escape') return;
+      var demoModal = document.querySelector('[data-demo-modal]');
+      if (demoModal && !demoModal.hidden) {
+        demoModal.hidden = true;
+        document.body.classList.remove('ashwa-demo-open');
+        return;
+      }
+      closeTheme();
     });
+    var demoModal = document.querySelector('[data-demo-modal]');
+    function openDemo() {
+      if (!demoModal) return;
+      demoModal.hidden = false;
+      document.body.classList.add('ashwa-demo-open');
+    }
+    function closeDemo() {
+      if (!demoModal) return;
+      demoModal.hidden = true;
+      document.body.classList.remove('ashwa-demo-open');
+    }
+    if (demoModal && demoModal.parentElement !== document.body) document.body.appendChild(demoModal);
+    document.querySelectorAll('[data-open-demo]').forEach(function (node) {
+      node.addEventListener('click', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        openDemo();
+      });
+    });
+    if (new URLSearchParams(window.location.search).get('open_demo') === '1') openDemo();
+    demoModal?.querySelectorAll('[data-demo-close]').forEach(function (node) {
+      node.addEventListener('click', closeDemo);
+    });
+    document.querySelector('[data-demo-go]')?.addEventListener('submit', function (event) {
+      var form = event.currentTarget;
+      var box = form.querySelector('input[name="accept"]');
+      event.preventDefault();
+      if (form.dataset.going === '1') return;
+      if (!box || !box.checked) return;
+      form.dataset.going = '1';
+      closeDemo();
+      demoProgress(<?= json_encode((string)($activeDemo['title'] ?? 'demo')) ?>, <?= json_encode($demoShot ?? '') ?>);
+      window.setTimeout(function () { form.submit(); }, 450);
+    });
+    (function () {
+      var form = document.querySelector('[data-demo-go]');
+      if (!form) return;
+      var box = form.querySelector('input[name="accept"]');
+      var go = form.querySelector('[data-demo-submit]');
+      box?.addEventListener('change', function () { if (go) go.disabled = !box.checked; });
+    })();
+    /* Import runs as one server request (it downloads the photos), so progress is paced to the usual
+       15–25 s and the last step keeps spinning until the next page loads. */
+    function demoProgress(title, shot) {
+      var steps = ['Checking the theme', 'Downloading photos', 'Adding categories and products', 'Building the home page', 'Publishing pages and settings'];
+      var root = document.createElement('div');
+      root.className = 'ashwa-import';
+      root.setAttribute('role', 'status');
+      root.setAttribute('aria-live', 'polite');
+      root.innerHTML = '<div class="ashwa-import-card">'
+        + '<div class="ashwa-import-shot"><img alt=""><span class="ashwa-import-scan"></span></div>'
+        + '<p class="ashwa-import-kicker">Importing</p><p class="ashwa-import-title"></p>'
+        + '<div class="ashwa-import-bar"><span></span></div><p class="ashwa-import-pct">0%</p>'
+        + '<ol class="ashwa-import-steps"></ol>'
+        + '<p class="ashwa-import-hint">Usually 15–25 seconds. Keep this tab open.</p></div>';
+      root.querySelector('.ashwa-import-title').textContent = title;
+      var img = root.querySelector('.ashwa-import-shot img');
+      if (shot) img.src = shot; else root.querySelector('.ashwa-import-shot').remove();
+      var list = root.querySelector('.ashwa-import-steps');
+      steps.forEach(function (label) {
+        var li = document.createElement('li');
+        li.innerHTML = '<span class="ashwa-import-dot"></span><span></span>';
+        li.lastChild.textContent = label;
+        list.appendChild(li);
+      });
+      document.body.appendChild(root);
+      requestAnimationFrame(function () { root.classList.add('is-in'); });
+      var bar = root.querySelector('.ashwa-import-bar span');
+      var pct = root.querySelector('.ashwa-import-pct');
+      var items = list.children;
+      var t0 = Date.now();
+      function tick() {
+        var sec = (Date.now() - t0) / 1000;
+        var p = 94 * (1 - Math.exp(-sec / 9)); // eases toward 94%, never claims done
+        bar.style.width = p.toFixed(1) + '%';
+        pct.textContent = Math.round(p) + '%';
+        var at = Math.min(steps.length - 1, Math.floor(p / (94 / steps.length)));
+        for (var k = 0; k < items.length; k++) {
+          items[k].className = k < at ? 'is-done' : (k === at ? 'is-active' : '');
+        }
+        window.setTimeout(tick, 200);
+      }
+      tick();
+    }
     document.querySelectorAll('form').forEach(function (form) {
       var action = form.querySelector('input[name="action"]');
       if (!action) return;

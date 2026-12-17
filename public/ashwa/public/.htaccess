@@ -1,7 +1,8 @@
 # Ashwa — store front controller for Apache.
 # Updates never overwrite this file once it exists, so your own edits are safe.
 
-Options -Indexes
+Options -Indexes -MultiViews
+AcceptPathInfo Off
 AddType video/mp4 .mp4
 AddType video/webm .webm
 AddType video/quicktime .mov
@@ -9,6 +10,14 @@ DirectoryIndex index.php
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
+
+    # Restrict direct access to paid downloads before the static-file shortcut.
+    RewriteCond %{REQUEST_FILENAME} ^(.+)/public/uploads/(.+)$ [NC]
+    RewriteCond %1/storage/download-guards/.ready !-f
+    RewriteRule ^uploads/ - [F,L,NC]
+    RewriteCond %{REQUEST_FILENAME} ^(.+)/public/uploads/(.+)$ [NC]
+    RewriteCond %1/storage/download-guards/%2 -f
+    RewriteRule ^uploads/ - [F,L,NC]
 
     # Uploaded files are data, never code.
     RewriteRule ^uploads/.*\.(php\d?|phtml|phar|pl|py|cgi|sh)$ - [F,L,NC]
@@ -31,4 +40,8 @@ DirectoryIndex index.php
     # Override parent htdocs CSP (setifempty) so Google Maps / fonts / Razorpay work.
     Header unset Content-Security-Policy
     Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://connect.facebook.net https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; connect-src 'self' https://vishnuit.co.in https://*.vishnuit.co.in https://api.razorpay.com https://lumberjack.razorpay.com https://www.google-analytics.com https://www.facebook.com https://nominatim.openstreetmap.org; frame-src 'self' https://www.google.com https://maps.google.com https://*.google.com https://www.openstreetmap.org https://*.openstreetmap.org https://checkout.razorpay.com https://api.razorpay.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+</IfModule>
+
+<IfModule !mod_rewrite.c>
+    RedirectMatch 403 (?i)/uploads/
 </IfModule>

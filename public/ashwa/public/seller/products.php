@@ -135,7 +135,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $catIds = array_values(array_unique(array_filter(array_map('intval', $catIdsRaw))));
         $catId = $catIds[0] ?? null;
-        $images = array_values(array_filter(array_map('trim', explode(',', (string)($_POST['images'] ?? '')))));
+        $images = ashwa_image_keys(explode(',', (string)($_POST['images'] ?? '')));
         $optionsRaw = json_decode((string)($_POST['options_json'] ?? '[]'), true);
         $variantsRaw = json_decode((string)($_POST['variants_json'] ?? '[]'), true);
         $options = [];
@@ -234,6 +234,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $relJson = json_encode($related, JSON_UNESCAPED_UNICODE);
         $boxJson = $shipBox ? json_encode($shipBox, JSON_UNESCAPED_UNICODE) : null;
         if ($id) {
+            $oldSlug = (string)(ashwa_fetch("SELECT slug FROM `{$t}` WHERE id=?", [$id])['slug'] ?? '');
+            if ($oldSlug !== '' && $oldSlug !== $slug && function_exists('ashwa_url_redirect_add')) {
+                ashwa_url_redirect_add('p/' . $oldSlug, 'p/' . $slug);
+            }
             ashwa_exec("UPDATE `{$t}` SET category_id=?, name=?, slug=?, description=?, price=?, compare_price=?, sku=?, gst_rate=?, gst_class=?, hsn=?, ship_box=?, stock=?, low_stock=?, images=?, video=?, options=?, variants=?, related=?, status=?, featured=?, product_type=?, affiliate_url=?, size_chart=?, digital_files=? WHERE id=?", [
                 $catId, $name, $slug, $desc, $price, $compare, $sku, $gstRate, $gstClass, $hsn, $boxJson, $stock, $lowStock, json_encode($images), $video, $optJson, $varJson, $relJson, $status, $featured, $productType, $affiliateUrl, $sizeChart, $digitalJson, $id,
             ]);
@@ -422,7 +426,7 @@ $stockLabel = static function (array $s): string {
 };
 
 $clientProducts = array_map(static function (array $p) use ($stockInfo, $stockLabel, $catMap, $catNameById, $trashDays): array {
-    $imgs = json_decode($p['images'] ?? '[]', true) ?: [];
+    $imgs = ashwa_image_keys($p['images'] ?? '[]');
     $s = $stockInfo($p);
     $vc = (int)($s['variants'] ?? 0);
     $cids = $catMap[(int)$p['id']] ?? [];
@@ -488,7 +492,7 @@ $editGst = $editGstClass !== ''
 $gstClasses = ashwa_gst_classes_clean((ashwa_store_settings()['tax']['classes'] ?? []) ?: []);
 $editId = is_array($edit) ? (int)($edit['id'] ?? 0) : 0;
 $relatedPicker = array_map(static function (array $p): array {
-    $imgs = json_decode($p['images'] ?? '[]', true) ?: [];
+    $imgs = ashwa_image_keys($p['images'] ?? '[]');
     return [
         'id' => (int)$p['id'],
         'name' => (string)$p['name'],
@@ -892,7 +896,7 @@ $exportCount = (int)$counts['all'];
             </div>
           </div>
           <div class="<?= e($section) ?>">
-            <input type="hidden" name="images" id="images" value="<?= e(implode(',', json_decode($edit['images'] ?? '[]', true) ?: [])) ?>">
+            <input type="hidden" name="images" id="images" value="<?= e(implode(',', ashwa_image_keys($edit['images'] ?? '[]'))) ?>">
             <div
               data-gallery
               data-upload="<?= e(ashwa_web_path('api/upload')) ?>"
@@ -1141,7 +1145,7 @@ $exportCount = (int)$counts['all'];
 
 <script>
 (function(){
-  var products = <?= json_encode($clientProducts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+  var products = <?= json_encode($clientProducts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
   var stockBadge = <?= json_encode($stockBadge) ?>;
   var csrf = <?= json_encode(ashwa_csrf_token()) ?>;
   var uploadUrl = <?= json_encode(ashwa_web_path('api/upload')) ?>;

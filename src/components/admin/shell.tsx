@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Archive, BadgeIndianRupee, Briefcase, PackageOpen, ExternalLink, FileText, HelpCircle, Inbox, LayoutDashboard, LogOut, Megaphone, Menu, SlidersHorizontal, Store, TicketPercent, MessageSquareQuote, Settings, Sparkles, Star, Users, Wallet, X,
+  Archive, BadgeIndianRupee, Briefcase, PackageOpen, ExternalLink, FileText, HelpCircle, ImageIcon, Inbox, LayoutDashboard, LogOut, Megaphone, Menu, SlidersHorizontal, Store, TicketPercent, MessageSquareQuote, Settings, Sparkles, Star, Users, Wallet, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -35,6 +35,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
   { title: "System", items: [
     { href: "/admin/backups", label: "Backups", icon: Archive },
     { href: "/admin/ashwa-releases", label: "Ashwa Releases", icon: PackageOpen },
+    { href: "/admin/ashwa-catalog", label: "Theme catalog", icon: ImageIcon },
     { href: "/admin/settings", label: "Settings & Branding", icon: Settings },
   ] },
 ];

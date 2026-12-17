@@ -226,7 +226,7 @@ ob_start();
         $pslug = (string)($r['product_slug'] ?? '');
         $psku = trim((string)($r['product_sku'] ?? ''));
         $pid = (int)($r['product_id'] ?? $r['product_row_id'] ?? 0);
-        $imgs = json_decode((string)($r['product_images'] ?? '[]'), true) ?: [];
+        $imgs = ashwa_image_keys((string)($r['product_images'] ?? '[]'));
         $thumb = $imgs ? ashwa_media_url($imgs[0]) : null;
         $storeUrl = $pslug !== '' ? ashwa_url('p/' . $pslug) : null;
         $editUrl = $pid > 0 ? ashwa_url('seller/products.php?edit=' . $pid) : ashwa_url('seller/products.php');

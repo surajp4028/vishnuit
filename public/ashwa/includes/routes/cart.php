@@ -252,10 +252,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'place
                 ashwa_cart_fail((string)($reg['error'] ?? 'Could not create account.'), 409, ['login' => true]);
             }
             $customerId = (int)($reg['user']['id'] ?? 0) ?: null;
-        } else {
-            // Silent email-linked account so they can recover access later.
-            $guest = ashwa_find_or_create_customer($name, $phone, $email);
-            $customerId = $guest ? (int)$guest['id'] : null;
         }
     }
 
@@ -281,19 +277,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'place
         return $l;
     }, $lines);
 
+    $held = function_exists('ashwa_inventory_reserve') ? ashwa_inventory_reserve($linesOut) : ['ok' => true];
+    if (empty($held['ok'])) {
+        ashwa_cart_fail((string)($held['error'] ?? 'That item just sold out.'), 409);
+    }
+
     // Prefer GST state code on the order so invoices can decide CGST+SGST vs IGST.
     $stateForOrder = $stateCode !== '' ? $stateCode : $state;
     $taxJson = $taxSnap ? json_encode($taxSnap, JSON_UNESCAPED_UNICODE) : null;
+    try {
     ashwa_exec(
-        'INSERT INTO `' . ashwa_table('orders') . '` (order_no, customer_id, name, phone, email, address, city, state, pincode, items, subtotal, shipping, discount, gst, tax_json, total, coupon_code, pay_method, utr, rzp_order_id, pay_status, status, note, gstin)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO `' . ashwa_table('orders') . '` (order_no, customer_id, owner_verified, name, phone, email, address, city, state, pincode, items, subtotal, shipping, discount, gst, tax_json, total, coupon_code, pay_method, utr, rzp_order_id, pay_status, status, note, gstin)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         [
-            $orderNo, $customerId, $name, $phone, $email ?: null, $address, $city, $stateForOrder, $pincode,
+            $orderNo, $customerId, $customerId !== null ? 1 : 0, $name, $phone, $email ?: null, $address, $city, $stateForOrder, $pincode,
             json_encode($linesOut, JSON_UNESCAPED_UNICODE), $subtotal, $shipping, $discount, $gst, $taxJson, $total,
             $couponRow['code'] ?? null, $method, $utr ?: null, $orderRef, $payStatus, 'new', $note ?: null,
             $buyerGstin !== '' ? $buyerGstin : null,
         ]
     );
+    } catch (Throwable $e) {
+        if (function_exists('ashwa_inventory_release')) {
+            ashwa_inventory_release($linesOut);
+        }
+        throw $e;
+    }
+    if ($orderRef !== null) {
+        $_SESSION['gateway_orders'][(string)$orderRef] = time();
+        $_SESSION['gateway_orders'] = array_slice($_SESSION['gateway_orders'], -25, null, true);
+    }
     // Usage is counted from live orders; only bump the denormalized counter for settled methods.
     // Gateways that defer the coupon bump it after payment is verified.
     if ($couponRow && !$deferCoupon) {
@@ -354,7 +366,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'place
         $out = [
             'ok' => true,
             'orderNo' => $orderNo,
-            'subtotal' => $total,
+            'subtotal' => $subtotal,
             'total' => $total,
             'method' => $method,
             'digitalOnly' => $digitalOnly,
@@ -362,6 +374,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'place
             'downloadsPending' => $downloadsPending,
         ];
         if ($gateway) {
+            $gateway['csrf'] = ashwa_csrf_token();
             $out['gateway'] = $gateway;
         }
         ashwa_json($out);

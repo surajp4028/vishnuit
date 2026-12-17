@@ -28,16 +28,20 @@ if (!$entity) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $doc = ashwa_builder_decode((string)($entity['content'] ?? '')) ?? ['version' => 1, 'fresh' => true, 'nodes' => []];
+    $doc = ashwa_builder_working_doc($entity);
     $status = $type === 'post'
         ? (!empty($entity['published']) ? 'publish' : 'draft')
         : (string)($entity['status'] ?? 'draft');
+    $draftRaw = (string)($entity['builder_draft'] ?? '');
+    $revs = json_decode((string)($entity['builder_revisions'] ?? '[]'), true);
     ashwa_json([
         'ok' => true,
         'entityType' => $type,
         'pageId' => (int)$entity['id'],
         'title' => (string)$entity['title'],
         'status' => $status,
+        'hasDraft' => $draftRaw !== '',
+        'hasRevision' => is_array($revs) && $revs !== [],
         'doc' => $doc,
     ]);
 }
@@ -46,12 +50,18 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !is_array($payload)) {
     ashwa_json(['ok' => false, 'error' => 'Method not allowed.'], 405);
 }
 
-$status = (string)($payload['action'] ?? 'draft') === 'publish' ? 'publish' : 'draft';
+$action = (string)($payload['action'] ?? 'draft');
+if (!in_array($action, ['draft', 'publish', 'restore'], true)) {
+    $action = 'draft';
+}
 $doc = $payload['doc'] ?? null;
-if (!is_array($doc)) {
+if ($action !== 'restore' && !is_array($doc)) {
     ashwa_json(['ok' => false, 'error' => 'Missing document.'], 422);
 }
-$result = ashwa_builder_save((int)$entity['id'], $doc, $status, $type);
+if ($action === 'restore') {
+    $doc = ashwa_builder_decode((string)($entity['content'] ?? '')) ?? ['version' => 1, 'nodes' => []];
+}
+$result = ashwa_builder_save((int)$entity['id'], is_array($doc) ? $doc : ['version' => 1, 'nodes' => []], $action, $type);
 if (empty($result['ok'])) {
     ashwa_json(['ok' => false, 'error' => (string)($result['error'] ?? 'Could not save.')], 422);
 }
@@ -65,5 +75,7 @@ ashwa_json([
     'ok' => true,
     'entityType' => $type,
     'status' => $result['status'],
+    'hasDraft' => !empty($result['hasDraft']),
+    'hasRevision' => !empty($result['hasRevision']),
     'publicUrl' => $publicUrl,
 ]);

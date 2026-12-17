@@ -9,6 +9,12 @@ if (!ashwa_is_installed()) {
 
 $store = ashwa_store_settings();
 $path = ashwa_request_path();
+if (function_exists('ashwa_theme_preview_capture')) {
+    ashwa_theme_preview_capture();
+}
+if (function_exists('ashwa_url_redirect_serve') && ashwa_url_redirect_serve($path)) {
+    exit;
+}
 // Strip trailing index.php
 if ($path === 'index.php') {
     $path = '';
@@ -273,7 +279,8 @@ switch ($route) {
         $loginAlt = null;
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ashwa_require_csrf();
-            if (ashwa_login_rate_limited()) {
+            $loginId = (string)($_POST['email'] ?? $_POST['id'] ?? '');
+            if (ashwa_login_rate_limited($loginId)) {
                 $loginError = 'Too many attempts. Please wait a few minutes.';
                 if (ashwa_wants_json()) {
                     ashwa_json(['ok' => false, 'code' => 'rate_limit', 'error' => $loginError, 'csrf' => ashwa_csrf_token()], 429);
@@ -281,7 +288,7 @@ switch ($route) {
             } else {
                 $remember = !empty($_POST['remember']);
                 $next = ashwa_safe_next_path((string)($_POST['next'] ?? $_GET['next'] ?? ''), ashwa_web_path('account'));
-                $result = ashwa_login_attempt((string)($_POST['email'] ?? $_POST['id'] ?? ''), (string)($_POST['password'] ?? ''), $remember, 'customer');
+                $result = ashwa_login_attempt($loginId, (string)($_POST['password'] ?? ''), $remember, 'customer');
                 if (!$result['ok']) {
                     $loginError = $result['error'];
                     if (!empty($result['alt_login'])) {
@@ -367,14 +374,7 @@ switch ($route) {
                 $reasons = ashwa_return_reasons();
                 $order = null;
                 if ($orderNo !== '') {
-                    if ($phone) {
-                        $order = ashwa_fetch(
-                            "SELECT * FROM `{$ot}` WHERE order_no=? AND (phone=? OR email=?) LIMIT 1",
-                            [$orderNo, $phone, $email]
-                        );
-                    } else {
-                        $order = ashwa_fetch("SELECT * FROM `{$ot}` WHERE order_no=? AND email=? LIMIT 1", [$orderNo, $email]);
-                    }
+                    $order = ashwa_fetch("SELECT * FROM `{$ot}` WHERE order_no=? AND customer_id=? AND owner_verified=1", [$orderNo, (int)$user['id']]);
                 }
                 if (!$order) {
                     $returnError = 'Order not found.';
@@ -429,7 +429,8 @@ switch ($route) {
                 if ($piece['line1'] === '' || $piece['city'] === '' || strlen($piece['pincode']) !== 6) {
                     ashwa_flash('error', 'Enter address, city and a 6-digit PIN.');
                 } else {
-                    $raw = $user['address'] ?? null;
+                    $stored = ashwa_fetch("SELECT address FROM `{$ut}` WHERE id=?", [(int)$user['id']]);
+                    $raw = $stored['address'] ?? ($user['address'] ?? null);
                     $cur = [];
                     if (is_string($raw) && $raw !== '') {
                         $cur = json_decode($raw, true) ?: [];
@@ -464,7 +465,7 @@ switch ($route) {
                     } elseif ($row && !empty($row['password_hash']) && !ashwa_verify_password($current, (string)$row['password_hash'])) {
                         ashwa_flash('error', 'Current password is wrong.');
                     } else {
-                        ashwa_exec("UPDATE `{$ut}` SET password_hash=? WHERE id=?", [ashwa_hash_password($next), (int)$user['id']]);
+                        ashwa_exec("UPDATE `{$ut}` SET password_hash=?, session_ver=session_ver+1 WHERE id=?", [ashwa_hash_password($next), (int)$user['id']]);
                         ashwa_flash('ok', 'Password saved.');
                     }
                 }
@@ -484,14 +485,7 @@ switch ($route) {
         $returnFlash = ashwa_flash('ok');
         $accountError = $returnError ?: ashwa_flash('error');
         $user = ashwa_current_user() ?? $user;
-        if ($phone) {
-            $orders = ashwa_fetch_all(
-                "SELECT * FROM `{$ot}` WHERE phone=? OR email=? ORDER BY id DESC LIMIT 50",
-                [$phone, $email]
-            );
-        } else {
-            $orders = ashwa_fetch_all("SELECT * FROM `{$ot}` WHERE email=? ORDER BY id DESC LIMIT 50", [$email]);
-        }
+        $orders = ashwa_fetch_all("SELECT * FROM `{$ot}` WHERE customer_id=? AND owner_verified=1 ORDER BY id DESC LIMIT 50", [(int)$user['id']]);
         ashwa_view('store/account', compact('store', 'user', 'orders', 'returnFlash', 'returnError', 'accountError', 'tab'), 'store');
         break;
 
@@ -514,7 +508,7 @@ switch ($route) {
             break;
         }
         $sellerFile = __DIR__ . '/seller/' . ($rest === '' ? 'index.php' : (str_ends_with($rest, '.php') ? $rest : $rest . '.php'));
-        if (is_file($sellerFile)) {
+        if (preg_match('/^[a-z0-9_-]+(?:\.php)?$/D', $rest) && is_file($sellerFile)) {
             require $sellerFile;
             break;
         }

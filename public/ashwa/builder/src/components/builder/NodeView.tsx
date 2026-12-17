@@ -34,6 +34,11 @@ export function NodeView({ node }: { node: BuilderNode }) {
   })
   const drop = useDroppable({ id: `drop:${node.id}`, disabled: !editing || node.type !== 'column' })
   if ((style.hidden || node.hidden) && !editing) return null
+  // View mode: drop whole section when its only storefront widget has nothing to show
+  // (empty Instagram / offer / etc. was leaving huge padded white gaps above the footer).
+  if (!editing && node.type === 'section' && sectionEmptyInView(node, api.boot)) {
+    return null
+  }
   const css = toCss(style)
   if (editing && (style.hidden || node.hidden)) css.opacity = 0.45
   if (node.type === 'section') {
@@ -130,6 +135,62 @@ export function NodeView({ node }: { node: BuilderNode }) {
 
 function isWidget(node: BuilderNode): boolean {
   return node.type !== 'section' && node.type !== 'row' && node.type !== 'column'
+}
+
+function deepestWidget(node: BuilderNode): BuilderNode | null {
+  if (isWidget(node)) return node
+  for (const child of node.children || []) {
+    const found = deepestWidget(child)
+    if (found) return found
+  }
+  return null
+}
+
+function sectionEmptyInView(section: BuilderNode, boot: ReturnType<typeof useBuilder>['boot']): boolean {
+  const widget = deepestWidget(section)
+  if (!widget) return false
+  const type = widget.type
+  if (type === 'instagram') {
+    const ig = boot.storefront?.instagram
+    const images = ig?.images?.length
+      ? ig.images
+      : (Array.isArray(widget.content.images) ? widget.content.images : [])
+    return !ig?.url && images.length < 3
+  }
+  if (type === 'banners') {
+    return !(Array.isArray(widget.content.items) && (widget.content.items as { image?: string }[]).some((item) => item && item.image))
+  }
+  if (type === 'whatsapp') {
+    return !boot.storefront?.whatsapp?.number
+  }
+  if (type === 'look') {
+    return (boot.storefront?.portraits || []).length < 3
+  }
+  if (type === 'offer') {
+    const offer = boot.storefront?.offer
+    return !offer?.on || !offer.maxOff
+  }
+  if (type === 'categories') {
+    return !(boot.storefront?.categories || []).length
+  }
+  if (type === 'icons') {
+    const fromStore = String(widget.content.source || 'storefront') === 'storefront'
+    const items = fromStore ? (boot.storefront?.highlights || []) : (Array.isArray(widget.content.items) ? widget.content.items : [])
+    return items.length === 0
+  }
+  if (type === 'marquee') {
+    const fromStore = String(widget.content.source || 'storefront') === 'storefront'
+    const lines = fromStore ? (boot.storefront?.marquee || []) : []
+    const text = typeof widget.content.text === 'string' ? widget.content.text.trim() : ''
+    return fromStore ? lines.length === 0 : text === ''
+  }
+  if (type === 'reviews') {
+    const fromStore = String(widget.content.source || 'storefront') === 'storefront'
+    const saved = Array.isArray(widget.content.items) ? widget.content.items : []
+    const store = boot.storefront?.testimonials || []
+    return (fromStore ? store : saved).length === 0
+  }
+  return false
 }
 
 function strVideo(node: BuilderNode): string {

@@ -8,9 +8,10 @@ $pageTitle = 'Storefront';
 $ashwaNoIndex = true;
 $ashwaPageChrome = ['header_mode' => 'solid', 'footer_mode' => 'hidden'];
 
-$header = ashwa_theme_dir(ashwa_active_theme()) . '/header.php';
-if (!is_file($header)) {
-    $header = ashwa_theme_dir('vega') . '/header.php';
+$header = ashwa_theme_file('header.php');
+if ($header === null) {
+    http_response_code(500);
+    exit('No installed theme provides header.php.');
 }
 require $header;
 ?>

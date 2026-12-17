@@ -1,7 +1,8 @@
 <?php
 /**
- * Header, Footer, and General belong to the active theme.
- * Roar keeps its own screens. Every other theme uses its customizer.php.
+ * Shown when the active theme does not use the core Header / Footer / General screen
+ * (theme.json "supports": appearance_header | appearance_footer | appearance_general).
+ * A theme can ship its own customizer.php instead, or declare "settings" for Appearance → Customize.
  *
  * @var string $ashwaThemeScreen header|footer|general
  */
@@ -22,8 +23,13 @@ ob_start();
   <?= ashwa_seller_flash() ?>
   <div>
     <h1 class="font-display text-xl font-extrabold tracking-tight"><?= e((string)($meta['name'] ?? $slug)) ?> · <?= e($title) ?></h1>
-    <p class="mt-0.5 text-[13px] text-muted">Header, footer, and colors belong to this theme. Another theme’s layout stays saved until you activate that theme again.</p>
+    <p class="mt-0.5 text-[13px] text-muted"><?= e((string)($meta['name'] ?? $slug)) ?> draws its own <?= e(strtolower($title)) ?>, so the standard <?= e($title) ?> options don’t apply to it. Your saved options are kept and come back if you switch to a theme that uses them.</p>
   </div>
+  <?php if (function_exists('ashwa_theme_settings_schema') && ashwa_theme_settings_schema($slug)): ?>
+  <a href="<?= e(ashwa_url('seller/appearance-customize.php')) ?>" class="<?= e(ashwa_ui_card_sm()) ?> flex items-center justify-between gap-3 p-4 text-[13px] font-semibold hover:bg-foreground/[.03]">
+    <span>This theme’s own options are in Customize</span><span aria-hidden="true">→</span>
+  </a>
+  <?php endif; ?>
   <section class="<?= e(ashwa_ui_card_sm()) ?> space-y-2 p-4">
     <p class="text-[13px]">Files in this theme</p>
     <ul class="text-[13px] text-muted">

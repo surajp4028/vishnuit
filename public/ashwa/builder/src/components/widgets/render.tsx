@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import type { BuilderNode } from '../../types/schema'
-import { filterProducts, money, PRODUCTS, TESTIMONIALS } from '../../data/mockProducts'
+import { filterProducts, money, PRODUCTS } from '../../data/mockProducts'
 import { plain } from '../../lib/text'
 import { IconMark } from '../builder/IconPicker'
 import { useBuilder } from '../../store/builderStore'
@@ -39,6 +39,7 @@ export function WidgetBody({ node }: { node: BuilderNode }) {
   if (node.type === 'icons') return <Icons node={node} />
   if (node.type === 'howto') return <HowTo node={node} />
   if (node.type === 'instagram') return <Instagram node={node} />
+  if (node.type === 'whatsapp') return <WhatsApp node={node} />
   if (node.type === 'marquee') return <Marquee node={node} />
   if (node.type === 'categories') return <Categories node={node} />
   if (node.type === 'look') return <ShopLook node={node} />
@@ -53,6 +54,9 @@ export function WidgetBody({ node }: { node: BuilderNode }) {
   if (node.type === 'progress') return <ProgressWidget node={node} />
   if (node.type === 'social') return <SocialWidget node={node} />
   if (node.type === 'icon') return <IconWidget node={node} />
+  if (node.type === 'banners') return <Banners node={node} />
+  if (node.type === 'story') return <Story node={node} />
+  if (node.type === 'newsletter') return <Newsletter node={node} />
   return null
 }
 
@@ -64,9 +68,10 @@ function Heading({ node }: { node: BuilderNode }) {
 
 function Cta({ node }: { node: BuilderNode }) {
   const { state } = useBuilder()
+  const toHref = useHref()
   const [hot, setHot] = useState(false)
   const text = str(node.content, 'text', 'Button')
-  const href = str(node.content, 'href', '#')
+  const href = toHref(str(node.content, 'href', '#'))
   return (
     <a
       href={href}
@@ -115,17 +120,31 @@ function Photo({ node }: { node: BuilderNode }) {
 
 function Hero({ node }: { node: BuilderNode }) {
   const { boot } = useBuilder()
+  const toHref = useHref()
   const fromStore = str(node.content, 'source', 'storefront') === 'storefront'
   const storeSlides = (boot.storefront?.banners || []).map((banner) => ({
     image: banner.image,
+    kicker: banner.kicker || '',
     heading: banner.heading || '',
     sub: banner.sub || '',
     cta: banner.cta || '',
     href: banner.href || '#',
   }))
-  const custom = Array.isArray(node.content.slides) ? node.content.slides as Record<string, string>[] : []
+  const custom = Array.isArray(node.content.slides) ? (node.content.slides as Record<string, string>[]).map((slide) => ({
+    image: slide.image || '',
+    kicker: slide.badge || slide.kicker || '',
+    heading: slide.heading || '',
+    sub: slide.sub || '',
+    cta: slide.cta || '',
+    href: toHref(slide.href || ''),
+  })) : []
   const slides = (fromStore && storeSlides.length ? storeSlides : custom).filter((slide) => slide.image)
   const interval = num(node.content, 'speed', boot.storefront?.interval || 5)
+  // `effect` was saved as 'fade' by old defaults without ever being honoured; `transition` is the real switch.
+  const transition = str(node.content, 'transition', 'slide') === 'fade' ? 'fade' : 'slide'
+  const autoplay = node.content.autoplay !== false
+  const showArrows = node.content.arrows !== false
+  const showDots = node.content.dots !== false
   if (!slides.length) {
     return (
       <div className="ashwa-home-hero">
@@ -142,23 +161,24 @@ function Hero({ node }: { node: BuilderNode }) {
       </div>
     )
   }
-  // Same DOM as themes/vega/front-page.php: .ashwa-home-hero > [data-carousel][data-hero-multi]
+  // Same DOM as themes/roar/front-page.php: .ashwa-home-hero > [data-carousel][data-hero-multi]
   // (multi CSS targets `.ashwa-home-hero [data-hero-multi] …` — attribute must be a child, not the same node)
   return (
     <div className="ashwa-home-hero">
-      <div className="group relative" data-carousel data-interval={interval} {...(slides.length > 1 ? { 'data-hero-multi': '' } : {})}>
-        <div data-carousel-track className="flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] sm:rounded-3xl [&::-webkit-scrollbar]:hidden">
+      <div className="group relative" data-carousel data-interval={interval} data-autoplay={autoplay ? '1' : '0'} data-effect={transition} {...(slides.length > 1 && transition === 'slide' ? { 'data-hero-multi': '' } : {})}>
+        <div data-carousel-track className="flex [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {slides.map((slide, index) => (
             <div key={`${slide.image}-${index}`} className="w-full shrink-0 snap-center" data-slide>
               <a href={slide.href || '#'} className="block" onClick={(event) => { if (document.body.classList.contains('ashwa-builder')) event.preventDefault() }}>
                 <div className="ashwa-hero-frame relative isolate aspect-[4/5] w-full overflow-hidden bg-[#0b0d12] text-white sm:aspect-[21/9]">
-                  <img src={slide.image} alt={slide.heading || ''} loading={index ? 'lazy' : 'eager'} className="absolute inset-0 -z-10 size-full object-cover" />
+                  <img src={slide.image} alt={slide.heading || ''} loading="eager" decoding="sync" className="absolute inset-0 -z-10 size-full object-cover" />
                   {(slide.heading || slide.sub || slide.cta) ? (
                     <>
                       <div className="absolute inset-0 -z-10 bg-gradient-to-t from-black/70 via-black/15 to-transparent sm:bg-gradient-to-r sm:from-black/65 sm:via-black/20" />
-                      <div className="absolute inset-x-0 bottom-0 p-6 sm:top-0 sm:flex sm:max-w-xl sm:flex-col sm:justify-end sm:p-12">
-                        {slide.heading ? <h2 className="font-display text-[2.2rem] leading-[1.02] font-extrabold tracking-tight sm:text-6xl">{slide.heading}</h2> : null}
-                        {slide.sub ? <p className="mt-3 max-w-md text-[15px] text-white/85">{slide.sub}</p> : null}
+                      <div className={`absolute inset-x-0 bottom-0 p-6 sm:top-0 sm:flex sm:max-w-xl sm:flex-col sm:p-12 ${slide.kicker ? 'sm:justify-center' : 'sm:justify-end'}`}>
+                        {slide.kicker ? <p className="text-[11px] font-semibold tracking-[0.32em] text-white/80 uppercase">{slide.kicker}</p> : null}
+                        {slide.heading ? <h2 className={`${slide.kicker ? 'mt-3 uppercase sm:text-5xl' : 'sm:text-6xl'} font-display text-[2.2rem] leading-[1.02] font-extrabold tracking-tight`}>{slide.heading}</h2> : null}
+                        {slide.sub ? <p className={slide.kicker ? 'mt-2 font-display text-[1.15rem] font-extrabold tracking-[0.04em] text-white uppercase sm:text-3xl' : 'mt-3 max-w-md text-[15px] text-white/85'}>{slide.sub}</p> : null}
                         {slide.cta ? <span className="mt-6 inline-flex w-max items-center gap-2 rounded-pill bg-white px-6 py-3 text-[13px] font-bold tracking-wide text-black uppercase transition group-hover:gap-3">{slide.cta} →</span> : null}
                       </div>
                     </>
@@ -170,9 +190,13 @@ function Hero({ node }: { node: BuilderNode }) {
         </div>
         {slides.length > 1 ? (
           <>
-            <button type="button" data-carousel-prev aria-label="Previous slide" className="ashwa-hero-arrow absolute top-1/2 left-4 z-20 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white text-lg font-bold text-black shadow-lg ring-1 ring-black/15">‹</button>
-            <button type="button" data-carousel-next aria-label="Next slide" className="ashwa-hero-arrow absolute top-1/2 right-4 z-20 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white text-lg font-bold text-black shadow-lg ring-1 ring-black/15">›</button>
-            <div className="absolute inset-x-0 bottom-3 z-20 flex justify-center gap-1.5 sm:bottom-5" data-dots />
+            {showArrows ? (
+              <>
+                <button type="button" data-carousel-prev aria-label="Previous slide" className="ashwa-hero-arrow absolute top-1/2 left-4 z-20 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white text-lg font-bold text-black shadow-lg ring-1 ring-black/15">‹</button>
+                <button type="button" data-carousel-next aria-label="Next slide" className="ashwa-hero-arrow absolute top-1/2 right-4 z-20 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white text-lg font-bold text-black shadow-lg ring-1 ring-black/15">›</button>
+              </>
+            ) : null}
+            {showDots ? <div className="absolute inset-x-0 bottom-3 z-20 flex justify-center gap-1.5 sm:bottom-5" data-dots /> : null}
           </>
         ) : null}
       </div>
@@ -181,12 +205,14 @@ function Hero({ node }: { node: BuilderNode }) {
 }
 
 function Products({ node }: { node: BuilderNode }) {
-  const { state } = useBuilder()
-  const list = filterProducts(node.content)
-  const cols = state.device === 'mobile' ? 2 : state.device === 'tablet' ? 3 : 4
+  const { state, boot } = useBuilder()
+  const liveShop = state.mode === 'view'
+  const list = filterProducts(node.content, boot.storefront?.products as import('../../data/mockProducts').Product[] | undefined, false)
   const carousel = str(node.content, 'view') === 'carousel'
   const kicker = str(node.content, 'kicker')
   const heading = str(node.content, 'heading')
+  if (liveShop && !list.length) return null
+  // Match coded front-page: 2 / 3 / 4 cols via CSS — never force desktop cols on real mobile view.
   return (
     <section className="mx-auto max-w-7xl">
       {(kicker || heading) ? (
@@ -195,12 +221,21 @@ function Products({ node }: { node: BuilderNode }) {
             {kicker ? <p className="text-[11px] font-bold tracking-[4px] text-muted">{kicker}</p> : null}
             {heading ? <h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">{heading}</h2> : null}
           </div>
+          <a href={boot.storefront?.shopUrl || '#'} onClick={(event) => { if (document.body.classList.contains('ashwa-builder')) event.preventDefault() }} className="text-[13px] font-semibold text-muted hover:text-foreground">Shop all</a>
         </div>
       ) : null}
-      <div className={carousel ? undefined : 'grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4'} style={carousel
-        ? { display: 'flex', gap: 20, overflowX: 'auto', scrollSnapType: 'x mandatory', paddingBottom: 8 }
-        : { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-        {list.map((item) => <ThemeProductCard key={item.id} item={item} carousel={carousel} narrow={state.device === 'mobile'} />)}
+      <div
+        className={carousel
+          ? 'flex gap-5 overflow-x-auto pb-2 [scrollbar-width:none] [scroll-snap-type:x_mandatory]'
+          : 'grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4'}
+      >
+        {list.length
+          ? list.map((item) => <ThemeProductCard key={item.id} item={item} carousel={carousel} narrow={state.device === 'mobile'} />)
+          : (
+            <p className="col-span-full rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted">
+              Add your first product — this section stays hidden on the live shop until the catalog has items.
+            </p>
+          )}
       </div>
     </section>
   )
@@ -217,28 +252,31 @@ type ProductTab = {
 }
 
 function ProductTabs({ node }: { node: BuilderNode }) {
-  const { state } = useBuilder()
+  const { state, boot } = useBuilder()
   const style = resolveStyle(node, state.device)
-  const tabs = (Array.isArray(node.content.tabs) ? node.content.tabs : []) as ProductTab[]
+  const live = boot.storefront?.products as import('../../data/mockProducts').Product[] | undefined
+  const liveShop = state.mode === 'view'
+  const allTabs = (Array.isArray(node.content.tabs) ? node.content.tabs : []) as ProductTab[]
+  const tabRows = (tab: ProductTab) => filterProducts({
+    source: tab.source || 'category',
+    category: tab.category || '',
+    productIds: tab.productIds || [],
+    sort: tab.sort || 'newest',
+    limit: tab.limit ?? 4,
+  }, live, false)
+  // A tab with nothing to show is dropped on the live shop instead of opening onto an empty grid.
+  const tabs = liveShop ? allTabs.filter((tab) => tabRows(tab).length > 0) : allTabs
   const start = Math.min(Math.max(0, num(node.content, 'defaultTab', 0)), Math.max(0, tabs.length - 1))
   const [active, setActive] = useState(start)
   const [page, setPage] = useState(0)
   useEffect(() => { setActive(start); setPage(0) }, [start, node.id])
   useEffect(() => { setPage(0) }, [active])
   const tab = tabs[active] || tabs[0]
-  const list = tab
-    ? filterProducts({
-      source: tab.source || 'category',
-      category: tab.category || '',
-      productIds: tab.productIds || [],
-      sort: tab.sort || 'newest',
-      limit: tab.limit ?? 4,
-    })
-    : []
+  const list = tab ? tabRows(tab) : []
+  if (liveShop && !list.length) return null
   const cols = Number(style.columns || node.content.columns || 4)
   const colCount = state.device === 'mobile' ? Math.min(2, cols) : state.device === 'tablet' ? Math.min(3, cols) : cols
   const carousel = str(node.content, 'view') === 'carousel'
-  const gap = style.gap ?? style.colGap ?? 12
   const heading = str(node.content, 'heading', 'GOTTA HAVE IT')
   const showHeading = on(node.content, 'showHeading', true)
   const showDots = on(node.content, 'showDots', true)
@@ -246,6 +284,7 @@ function ProductTabs({ node }: { node: BuilderNode }) {
   const visible = carousel
     ? list.slice(page * colCount, page * colCount + colCount)
     : list
+  const liveView = state.mode === 'view' || state.preview
   return (
     <section className="mx-auto w-full max-w-7xl">
       <div className="relative mb-6 flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -287,9 +326,12 @@ function ProductTabs({ node }: { node: BuilderNode }) {
       </div>
       {!tabs.length ? <p className="px-1 text-sm text-muted">Add tabs in Content to show products.</p> : null}
       <div
-        style={carousel
-          ? { display: 'flex', gap, overflowX: 'auto', scrollSnapType: 'x mandatory', paddingBottom: 4 }
-          : { display: 'grid', gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))`, gap }}
+        className={carousel
+          ? 'flex gap-3 overflow-x-auto pb-1 [scrollbar-width:none]'
+          : liveView
+            ? 'grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4'
+            : undefined}
+        style={!carousel && !liveView ? { display: 'grid', gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))`, gap: style.gap ?? style.colGap ?? 12 } : undefined}
       >
         {(carousel ? visible : list).map((item) => (
           <ThemeProductCard
@@ -328,25 +370,55 @@ function ThemeProductCard({
   showPrice?: boolean
   showSale?: boolean
 }) {
+  const { boot, state } = useBuilder()
   const off = item.compare > item.price ? Math.round((1 - item.price / item.compare) * 100) : 0
-  const shots = [item.image, item.hover].filter(Boolean)
+  const shots = Array.from(new Set([item.image, item.hover].filter(Boolean)))
+  const href = (item as { href?: string }).href || '#'
+  const productId = Number(item.id)
+  const canWish = Number.isFinite(productId) && productId > 0
+  const wished = canWish && Array.isArray(boot.storefront?.wishIds) && boot.storefront.wishIds.includes(productId)
+  const editing = state.mode !== 'view'
   return (
-    <a href="#" onClick={(event) => event.preventDefault()} className="group block" style={{ scrollSnapAlign: 'start', minWidth: carousel ? (narrow ? '78%' : 240) : undefined, color: 'inherit', textDecoration: 'none' }}>
-      <div className={`relative aspect-[3/4] overflow-hidden bg-foreground/[.04] ${tight ? 'rounded-none' : 'rounded-xl sm:rounded-2xl'}`}>
+    <a
+      href={href}
+      onClick={(event) => { if (document.body.classList.contains('ashwa-builder')) event.preventDefault() }}
+      className="group block"
+      style={{ scrollSnapAlign: 'start', minWidth: carousel ? (narrow ? '78%' : 240) : undefined, color: 'inherit', textDecoration: 'none' }}
+    >
+      <div className={`ashwa-card-media relative aspect-[3/4] overflow-hidden bg-foreground/[.04] ${tight ? 'rounded-none' : 'rounded-xl sm:rounded-2xl'}`}>
         <div className="absolute inset-0" data-card-images>
           {shots.map((src, index) => (
             <img key={src} data-card-img src={src} alt={index === 0 ? item.title : ''} className={`absolute inset-0 size-full object-cover transition-opacity duration-500 ${index === 0 ? 'opacity-100' : 'opacity-0'}`} />
           ))}
           {shots.length > 1 ? (
-            <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex gap-1 opacity-0 transition group-hover:opacity-100">
+            <div className="ashwa-card-bars pointer-events-none absolute inset-x-2.5 bottom-2.5 flex gap-1 opacity-0 transition group-hover:opacity-100">
               {shots.map((src, index) => <span key={src} data-card-bar className={`h-[3px] flex-1 rounded-full ${index === 0 ? 'bg-white' : 'bg-white/45'}`} />)}
             </div>
           ) : null}
         </div>
         {item.featured ? <span className="absolute top-2.5 left-2.5 z-[1] rounded-md bg-foreground/85 px-2 py-0.5 text-[10px] font-bold tracking-wider text-background">FEATURED</span> : null}
         {showWishlist ? (
-          <button type="button" aria-label="Add to wishlist" onClick={(event) => event.preventDefault()} className="absolute top-2.5 right-2.5 z-[2] grid size-9 place-items-center rounded-full bg-background/90 text-foreground/55 shadow-sm ring-1 ring-border/60 backdrop-blur">
-            <HeartMark />
+          <button
+            type="button"
+            {...(canWish && !editing ? {
+              'data-wish-toggle': '',
+              'data-wish-overlay': '',
+              'data-product-id': String(productId),
+              'data-wish-name': item.title,
+              'data-wish-slug': String(href.split('/p/').pop() || '').split('?')[0],
+              'data-wish-price': String(item.price),
+              'data-wish-image': item.image || '',
+              'data-on': wished ? '1' : '0',
+              'aria-pressed': wished ? 'true' : 'false',
+            } : {})}
+            aria-label={wished ? 'Remove from wishlist' : 'Add to wishlist'}
+            onClick={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+            }}
+            className={`ashwa-card-wish absolute top-2.5 right-2.5 z-[2] grid size-9 place-items-center rounded-full shadow-sm ring-1 backdrop-blur ${wished ? 'bg-foreground/[.08] text-foreground ring-foreground/20' : 'bg-background/90 text-foreground/55 ring-border/60'}`}
+          >
+            <HeartMark on={wished} />
           </button>
         ) : null}
       </div>
@@ -354,7 +426,7 @@ function ThemeProductCard({
         <div className="mt-2.5 px-0.5">
           {showTitle ? <p className="truncate text-[13.5px] text-muted">{item.title}</p> : null}
           {showTitle && item.colors && item.colors.length > 1 ? (
-            <p className="mt-1.5 flex items-center gap-1">
+            <p className="ashwa-card-swatches mt-1.5 flex items-center gap-1">
               {item.colors.slice(0, 5).map((hex) => <span key={hex} className="size-3 rounded-full ring-1 ring-black/10" style={{ background: hex }} />)}
             </p>
           ) : null}
@@ -362,7 +434,7 @@ function ThemeProductCard({
             <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-[13.5px]">
               <b className="text-foreground">{money(item.price)}</b>
               {showSale && off ? <span className="text-xs text-muted line-through">{money(item.compare)}</span> : null}
-              {showSale && off ? <span className="text-xs font-semibold text-[#ff3f6c]">({off}% OFF)</span> : null}
+              {showSale && off ? <span className="ashwa-card-off text-xs font-semibold text-[#ff3f6c]">({off}% OFF)</span> : null}
             </p>
           ) : null}
         </div>
@@ -371,9 +443,9 @@ function ThemeProductCard({
   )
 }
 
-function HeartMark() {
+function HeartMark({ on = false }: { on?: boolean }) {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+    <svg data-wish-icon width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true" className={on ? 'fill-current text-foreground' : ''}>
       <path d="M19.5 12.6 12 20l-7.5-7.4a4.5 4.5 0 0 1 6.4-6.3L12 7.2l1.1-.9a4.5 4.5 0 0 1 6.4 6.3Z" />
     </svg>
   )
@@ -415,8 +487,31 @@ function IconList({ node }: { node: BuilderNode }) {
 }
 
 function HtmlWidget({ node }: { node: BuilderNode }) {
-  const html = str(node.content, 'html').replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-  return <div dangerouslySetInnerHTML={{ __html: html }} />
+  const source = new DOMParser().parseFromString(str(node.content, 'html'), 'text/html')
+  const tags = new Set(['p', 'br', 'hr', 'strong', 'b', 'em', 'i', 'u', 'span', 'div', 'section', 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'td', 'th'])
+  function clean(parent: Element, target: Element) {
+    for (const child of Array.from(parent.childNodes)) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        target.append(document.createTextNode(child.textContent || ''))
+        continue
+      }
+      if (!(child instanceof Element) || child.namespaceURI !== 'http://www.w3.org/1999/xhtml' || !tags.has(child.localName)) continue
+      const copy = document.createElement(child.localName)
+      const attr = child.localName === 'a' ? 'href' : child.localName === 'img' ? 'src' : null
+      if (attr && child.hasAttribute(attr)) {
+        try {
+          const url = new URL(child.getAttribute(attr) || '', location.href)
+          if (url.protocol === 'https:' || url.protocol === 'http:') copy.setAttribute(attr, url.href)
+        } catch { /* Invalid links render as plain content. */ }
+      }
+      if (child.localName === 'img') copy.setAttribute('alt', child.getAttribute('alt') || '')
+      clean(child, copy)
+      target.append(copy)
+    }
+  }
+  const safe = document.createElement('div')
+  clean(source.body, safe)
+  return <div dangerouslySetInnerHTML={{ __html: safe.innerHTML }} />
 }
 
 function RatingWidget({ node }: { node: BuilderNode }) {
@@ -458,11 +553,20 @@ function IconWidget({ node }: { node: BuilderNode }) {
 }
 
 function Reviews({ node }: { node: BuilderNode }) {
-  const { boot } = useBuilder()
+  const { boot, state } = useBuilder()
   const saved = Array.isArray(node.content.items) ? node.content.items as { name?: string; place?: string; text?: string; rating?: number }[] : []
   const fromStore = str(node.content, 'source', 'storefront') === 'storefront'
   const storeQuotes = boot.storefront?.testimonials || []
-  const quotes = (fromStore && storeQuotes.length ? storeQuotes : saved.length ? saved : TESTIMONIALS).filter((item) => item.text)
+  const quotes = (fromStore && storeQuotes.length ? storeQuotes : saved).filter((item) => item.text)
+  const liveShop = state.mode === 'view'
+  if (liveShop && !quotes.length) return null
+  if (!quotes.length) {
+    return (
+      <section className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted">
+        Add a real testimonial here. Sample quotes never appear on the live shop.
+      </section>
+    )
+  }
   const average = quotes.length ? quotes.reduce((sum, item) => sum + Number(item.rating || 5), 0) / quotes.length : 0
   const rows = quotes.length >= 2
     ? [quotes.slice(0, Math.ceil(quotes.length / 2)), quotes.slice(Math.ceil(quotes.length / 2))]
@@ -659,7 +763,9 @@ function Instagram({ node }: { node: BuilderNode }) {
   const { boot, state } = useBuilder()
   const ig = boot.storefront?.instagram
   const images = ig?.images?.length ? ig.images : (Array.isArray(node.content.images) ? node.content.images.map(String) : [])
-  if (!images.length) {
+  const url = ig?.url || ''
+  const shop = boot.storefront?.shopUrl || '#'
+  if (!url && images.length < 3) {
     if (state.mode === 'view' || state.preview) return null
     return <p className="px-3 text-sm text-muted">Set Instagram in store contact, and add product photos for the grid.</p>
   }
@@ -671,15 +777,43 @@ function Instagram({ node }: { node: BuilderNode }) {
           <h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">{str(node.content, 'heading', 'Follow us on Instagram')}</h2>
           <p className="mt-1 text-[14px] text-muted">New drops, styling ideas and offers{ig?.handle ? <> — <b className="text-foreground">@{ig.handle}</b></> : null}</p>
         </div>
-        <a href={ig?.url || '#'} onClick={(event) => { if (document.body.classList.contains('ashwa-builder')) event.preventDefault() }} className="inline-flex items-center gap-2 rounded-pill bg-gradient-to-r from-[#f58529] via-[#dd2a7b] to-[#8134af] px-6 py-3 text-[13px] font-bold tracking-wide text-white uppercase">Follow →</a>
+        <a href={url || 'https://www.instagram.com/'} target="_blank" rel="noopener" onClick={(event) => { if (document.body.classList.contains('ashwa-builder')) event.preventDefault() }} className="inline-flex items-center gap-2 rounded-pill bg-gradient-to-r from-[#f58529] via-[#dd2a7b] to-[#8134af] px-6 py-3 text-[13px] font-bold tracking-wide text-white uppercase">Follow →</a>
       </div>
-      <div className={`mt-5 grid grid-cols-3 gap-1.5 sm:gap-3 ${images.length >= 6 ? 'lg:grid-cols-6' : ''}`}>
-        {images.slice(0, 6).map((src) => (
-          <a key={src} href={ig?.url || '#'} onClick={(event) => { if (document.body.classList.contains('ashwa-builder')) event.preventDefault() }} className="group relative block aspect-square overflow-hidden rounded-lg bg-foreground/[.05] sm:rounded-xl">
-            <img src={src} alt="" loading="lazy" className="size-full object-cover transition duration-500 group-hover:scale-105" />
-            <span className="absolute inset-0 bg-black/0 transition group-hover:bg-black/25" />
-          </a>
-        ))}
+      {images.length >= 3 ? (
+        <div className={`mt-5 grid grid-cols-3 gap-1.5 sm:gap-3 ${images.length >= 6 ? 'lg:grid-cols-6' : ''}`}>
+          {images.slice(0, 6).map((src) => (
+            <a key={src} href={url || shop} onClick={(event) => { if (document.body.classList.contains('ashwa-builder')) event.preventDefault() }} className="group relative block aspect-square overflow-hidden rounded-lg bg-foreground/[.05] sm:rounded-xl">
+              <img src={src} alt="" loading="lazy" className="size-full object-cover transition duration-500 group-hover:scale-105" />
+              <span className="absolute inset-0 bg-black/0 transition group-hover:bg-black/25" />
+            </a>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+function WhatsApp({ node }: { node: BuilderNode }) {
+  const { boot, state } = useBuilder()
+  const wa = boot.storefront?.whatsapp
+  if (!wa?.number || !wa.href) {
+    if (state.mode === 'view' || state.preview) return null
+    return <p className="px-3 text-sm text-muted">Add a WhatsApp number in store contact to show this block.</p>
+  }
+  const storeName = wa.storeName || 'us'
+  const heading = str(node.content, 'heading', 'Need help choosing?')
+  const text = str(node.content, 'text', '') || `Chat with ${storeName} on WhatsApp — sizes, colours, delivery, anything.`
+  return (
+    <section className="mx-auto max-w-7xl">
+      <div className="flex flex-col gap-5 rounded-3xl border border-[#25D366]/25 bg-[#25D366]/[.07] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+        <div className="flex items-center gap-4">
+          <span className="grid size-12 shrink-0 place-items-center rounded-full bg-[#25D366] text-white"><IconMark name="chat" size={22} /></span>
+          <span>
+            <span className="block font-display text-xl font-extrabold tracking-tight sm:text-2xl">{heading}</span>
+            <span className="mt-0.5 block text-[14px] text-muted">{text}</span>
+          </span>
+        </div>
+        <a href={wa.href} target="_blank" rel="noopener" onClick={(event) => { if (document.body.classList.contains('ashwa-builder')) event.preventDefault() }} className="inline-flex w-max items-center gap-2 rounded-pill bg-[#25D366] px-6 py-3 text-[13px] font-bold tracking-wide text-white uppercase transition hover:gap-3">Chat on WhatsApp →</a>
       </div>
     </section>
   )
@@ -687,29 +821,38 @@ function Instagram({ node }: { node: BuilderNode }) {
 
 function Categories({ node }: { node: BuilderNode }) {
   const { boot, state } = useBuilder()
-  const tiles = boot.storefront?.categories || []
+  const limit = Math.max(1, Math.min(12, num(node.content, 'limit', 6)))
+  const tiles = (boot.storefront?.categories || []).slice(0, limit)
   const shop = boot.storefront?.shopUrl || '#'
+  const circles = str(node.content, 'layout', 'tiles') === 'circles'
   if (!tiles.length) {
     if (state.mode === 'view' || state.preview) return null
     return <p className="px-3 text-sm text-muted">Add categories with products to show Shop by category.</p>
   }
+  const kicker = str(node.content, 'kicker', 'EXPLORE')
+  const heading = str(node.content, 'heading', 'Shop by category')
+  // Columns follow the tile count (max 6), so four categories fill the row instead of leaving a gap.
+  const cols = Math.min(tiles.length, circles ? 6 : 5)
   return (
-    <section className="mx-auto max-w-7xl">
-      <div className="flex items-end justify-between px-0">
-        <div>
-          <p className="text-[11px] font-bold tracking-[4px] text-muted">{str(node.content, 'kicker', 'EXPLORE')}</p>
-          <h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">{str(node.content, 'heading', 'Shop by category')}</h2>
+    <section className={`aw aw-cats mx-auto max-w-7xl${circles ? ' aw-cats--circles' : ''}`} style={{ ['--aw-cols' as string]: cols } as CSSProperties}>
+      {(kicker || heading) ? (
+        <div className="aw-head">
+          <div>
+            {kicker ? <p className="aw-kicker">{kicker}</p> : null}
+            {heading ? <h2 className="aw-title">{heading}</h2> : null}
+          </div>
+          <a href={shop} onClick={blockInEditor} className="aw-link">See all →</a>
         </div>
-        <a href={shop} onClick={(event) => { if (document.body.classList.contains('ashwa-builder')) event.preventDefault() }} className="text-[13px] font-semibold text-muted hover:text-foreground">See all</a>
-      </div>
-      <div className="mt-5 flex snap-x scroll-px-3 gap-3 overflow-x-auto pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-4 sm:gap-x-5 sm:gap-y-5 sm:overflow-visible lg:grid-cols-5">
+      ) : null}
+      <div className="aw-cats-grid">
         {tiles.map((c) => (
-          <a key={c.slug} href={c.href || '#'} onClick={(event) => { if (document.body.classList.contains('ashwa-builder')) event.preventDefault() }} className="group relative block aspect-[3/4] w-[44vw] shrink-0 snap-start overflow-hidden rounded-xl bg-foreground/[.05] sm:w-auto sm:rounded-2xl">
-            {c.img ? <img src={c.img} alt="" className="absolute inset-0 size-full object-cover transition duration-700 group-hover:scale-105" loading="lazy" /> : <span className="absolute inset-0 grid place-items-center font-display text-4xl font-extrabold text-foreground/10 sm:text-5xl">{(c.name || '?').slice(0, 1)}</span>}
-            <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-transparent" />
-            <span className="absolute inset-x-0 bottom-0 p-3 text-white sm:p-3.5">
-              <span className="block font-display text-[14px] leading-tight font-bold sm:text-[15px]">{c.name}</span>
-              <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-white/75 transition group-hover:gap-2">{c.n ? `${c.n} styles · ` : ''}Shop now →</span>
+          <a key={c.slug} href={c.href || '#'} onClick={blockInEditor} className="aw-cat">
+            {circles ? (
+              <span className="aw-cat-ring">{c.img ? <img src={c.img} alt="" loading="lazy" /> : <span className="aw-cat-letter">{(c.name || '?').slice(0, 1)}</span>}</span>
+            ) : (c.img ? <img src={c.img} alt="" loading="lazy" /> : <span className="aw-cat-letter">{(c.name || '?').slice(0, 1)}</span>)}
+            <span className="aw-cat-body">
+              <span className="aw-cat-name">{c.name}</span>
+              <span className="aw-cat-meta">{c.n ? `${c.n} style${c.n === 1 ? '' : 's'} · ` : ''}Shop →</span>
             </span>
           </a>
         ))}
@@ -718,9 +861,158 @@ function Categories({ node }: { node: BuilderNode }) {
   )
 }
 
+/** Site-relative links (/shop) get the install path; full URLs, #anchors and mailto/tel stay as typed. */
+export function storeHref(raw: string, base = ''): string {
+  const link = (raw || '').trim()
+  if (!link) return '#'
+  if (/^(javascript|data|vbscript):/i.test(link.replace(/[\s\u0000-\u001f]+/g, ''))) return '#'
+  if (link.startsWith('//')) return '#'
+  if (link.startsWith('/') && base && link !== base && !link.startsWith(base + '/') && !link.startsWith(base + '?')) return base + link
+  return link
+}
+
+function useHref() {
+  const { boot } = useBuilder()
+  const base = (boot.storefront?.base || '').replace(/\/+$/, '')
+  return (raw: string) => storeHref(raw, base)
+}
+
+function blockInEditor(event: { preventDefault: () => void }) {
+  if (document.body.classList.contains('ashwa-builder')) event.preventDefault()
+}
+
+type BannerItem = { image?: string; kicker?: string; heading?: string; cta?: string; href?: string }
+
+function Banners({ node }: { node: BuilderNode }) {
+  const { state } = useBuilder()
+  const toHref = useHref()
+  const items = (Array.isArray(node.content.items) ? node.content.items as BannerItem[] : []).filter((item) => item.image)
+  const layout = ['split', 'trio', 'feature'].includes(str(node.content, 'layout')) ? str(node.content, 'layout') : (items.length === 2 ? 'split' : 'trio')
+  const kicker = str(node.content, 'kicker')
+  const heading = str(node.content, 'heading')
+  if (!items.length) {
+    if (state.mode === 'view' || state.preview) return null
+    return <p className="px-3 text-sm text-muted">Add 2–3 banners with a photo in Content.</p>
+  }
+  const shown = items.slice(0, layout === 'split' ? 2 : 3)
+  return (
+    <section className={`aw aw-banners aw-banners--${layout}${str(node.content, 'height', 'tall') === 'short' ? ' aw-banners--short' : ''} mx-auto max-w-7xl`}>
+      {(kicker || heading) ? (
+        <div className="aw-head">
+          <div>
+            {kicker ? <p className="aw-kicker">{kicker}</p> : null}
+            {heading ? <h2 className="aw-title">{heading}</h2> : null}
+          </div>
+        </div>
+      ) : null}
+      <div className="aw-banners-grid">
+        {shown.map((item, index) => (
+          <a key={`${item.image}-${index}`} href={toHref(item.href || '')} onClick={blockInEditor} className="aw-banner">
+            <img src={item.image} alt={item.heading || ''} loading="lazy" />
+            <span className="aw-banner-body">
+              {item.kicker ? <span className="aw-banner-kicker" style={{ display: 'block' }}>{item.kicker}</span> : null}
+              {item.heading ? <span className="aw-banner-title" style={{ display: 'block' }}>{item.heading}</span> : null}
+              {item.cta ? <span className="aw-banner-cta">{item.cta} →</span> : null}
+            </span>
+          </a>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function Story({ node }: { node: BuilderNode }) {
+  const { state } = useBuilder()
+  const toHref = useHref()
+  const image = str(node.content, 'image')
+  const heading = str(node.content, 'heading')
+  const text = str(node.content, 'text')
+  const cta = str(node.content, 'cta')
+  const stats = (Array.isArray(node.content.stats) ? node.content.stats as { value?: string; label?: string }[] : []).filter((row) => row.value)
+  if (!image && !heading && !text) {
+    if (state.mode === 'view' || state.preview) return null
+    return <p className="px-3 text-sm text-muted">Add a photo and a few lines about the brand.</p>
+  }
+  const tone = ['cream', 'dark', 'plain', 'card'].includes(str(node.content, 'tone')) ? str(node.content, 'tone') : 'cream'
+  const side = str(node.content, 'side', 'left') === 'right' ? 'right' : 'left'
+  return (
+    <section className={`aw aw-story aw-story--${tone} aw-story--${side} mx-auto max-w-7xl`}>
+      <div className="aw-story-inner">
+        {image ? <div className="aw-story-media"><img src={image} alt={heading} loading="lazy" /></div> : null}
+        <div className="aw-story-copy">
+          {str(node.content, 'kicker') ? <p className="aw-kicker">{str(node.content, 'kicker')}</p> : null}
+          {heading ? <h2 className="aw-story-title">{heading}</h2> : null}
+          {text ? <p className="aw-story-text">{text}</p> : null}
+          {stats.length ? (
+            <div className="aw-story-stats">
+              {stats.slice(0, 3).map((row, index) => <div key={index} className="aw-story-stat"><b>{row.value}</b><span>{row.label}</span></div>)}
+            </div>
+          ) : null}
+          {cta ? <a href={toHref(str(node.content, 'href', '#'))} onClick={blockInEditor} className="aw-btn aw-btn--dark">{cta} →</a> : null}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Newsletter({ node }: { node: BuilderNode }) {
+  const { boot, state } = useBuilder()
+  const [email, setEmail] = useState('')
+  const [status, setStatus] = useState<'idle' | 'busy' | 'done' | 'error'>('idle')
+  const [message, setMessage] = useState('')
+  const tone = str(node.content, 'tone', 'dark') === 'light' ? 'light' : 'dark'
+  const url = boot.storefront?.subscribeUrl || ''
+  async function submit(event: { preventDefault: () => void }) {
+    event.preventDefault()
+    if (state.mode !== 'view' || status === 'busy') return
+    if (!url) { setStatus('error'); setMessage('Sign-up is not available right now.'); return }
+    setStatus('busy')
+    setMessage('')
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ email, choice: '', popup: `builder-${node.id}`.slice(0, 40) }),
+      })
+      const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string }
+      if (res.ok && data.ok) {
+        setStatus('done')
+        setMessage(str(node.content, 'success', 'You are on the list.'))
+        setEmail('')
+      } else {
+        setStatus('error')
+        setMessage(data.error || 'Could not subscribe. Try again.')
+      }
+    } catch {
+      setStatus('error')
+      setMessage('Could not subscribe. Check your connection.')
+    }
+  }
+  return (
+    <section className={`aw aw-news aw-news--${tone} mx-auto max-w-7xl`}>
+      <div className="aw-news-inner">
+        {str(node.content, 'kicker') ? <p className="aw-kicker">{str(node.content, 'kicker')}</p> : null}
+        {str(node.content, 'heading') ? <h2 className="aw-news-title">{str(node.content, 'heading')}</h2> : null}
+        {str(node.content, 'text') ? <p className="aw-news-text">{str(node.content, 'text')}</p> : null}
+        {status === 'done' ? (
+          <p className="aw-news-note" role="status" style={{ marginTop: 24, fontWeight: 700 }}>{message}</p>
+        ) : (
+          <form className="aw-news-form" onSubmit={submit} noValidate={false}>
+            <input type="email" required maxLength={190} autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={str(node.content, 'placeholder', 'Email address')} aria-label={str(node.content, 'placeholder', 'Email address')} />
+            <button type="submit" disabled={status === 'busy'}>{status === 'busy' ? '…' : str(node.content, 'button', 'Subscribe')}</button>
+          </form>
+        )}
+        {status === 'error' ? <p className="aw-news-note is-error" role="alert">{message}</p> : null}
+        {status !== 'done' ? <p className="aw-news-fine">No spam. Unsubscribe any time.</p> : null}
+      </div>
+    </section>
+  )
+}
+
 function ShopLook({ node }: { node: BuilderNode }) {
   const { boot, state } = useBuilder()
-  const portraits = boot.storefront?.portraits || []
+  const portraits = (boot.storefront?.portraits || []).slice(0, 5)
   const shop = boot.storefront?.shopUrl || '#'
   if (portraits.length < 3) {
     if (state.mode === 'view' || state.preview) return null
@@ -759,10 +1051,10 @@ function LimitedOffer({ node }: { node: BuilderNode }) {
       <a href={offer.href || '#'} onClick={(event) => { if (document.body.classList.contains('ashwa-builder')) event.preventDefault() }} className="group relative isolate flex flex-col gap-6 overflow-hidden rounded-3xl bg-[#0b0d12] p-7 text-white sm:flex-row sm:items-center sm:justify-between sm:p-10">
         <span className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_90%_0%,rgba(255,63,108,.35),transparent_55%),radial-gradient(ellipse_at_0%_100%,rgba(212,160,23,.28),transparent_55%)]" />
         <div>
-          <p className="text-[11px] font-bold tracking-[4px] text-white/60">LIMITED OFFER</p>
+          <p className="text-[11px] font-bold tracking-[4px] text-white/60">{str(node.content, 'kicker', 'LIMITED OFFER')}</p>
           <h2 className="mt-2 font-display text-3xl leading-tight font-extrabold tracking-tight sm:text-5xl">Up to {offer.maxOff}% off</h2>
-          <p className="mt-2 text-[14.5px] text-white/75">On selected styles — while stock lasts.</p>
-          <span className="mt-6 inline-flex items-center gap-2 rounded-pill bg-white px-6 py-3 text-[13px] font-bold tracking-wide text-black uppercase transition group-hover:gap-3">Shop offers →</span>
+          <p className="mt-2 text-[14.5px] text-white/75">{str(node.content, 'sub', 'On selected styles — while stock lasts.')}</p>
+          <span className="mt-6 inline-flex items-center gap-2 rounded-pill bg-white px-6 py-3 text-[13px] font-bold tracking-wide text-black uppercase transition group-hover:gap-3">{str(node.content, 'cta', 'Shop offers')} →</span>
         </div>
         {offer.items?.length ? (
           <div className="flex gap-3">
@@ -780,16 +1072,23 @@ function LimitedOffer({ node }: { node: BuilderNode }) {
 }
 
 function HowTo({ node }: { node: BuilderNode }) {
-  const items = Array.isArray(node.content.items) ? node.content.items as { icon?: string; title?: string; text?: string }[] : []
+  const saved = Array.isArray(node.content.items) ? node.content.items as { icon?: string; title?: string; text?: string }[] : []
+  const fallback = [
+    { icon: 'bag', title: 'Pick your style', text: 'Browse the collection and add what you love to your bag.' },
+    { icon: 'wallet', title: 'Pay your way', text: 'UPI · Cards · COD — checkout is secure.' },
+    { icon: 'truck', title: 'Delivered to you', text: 'Packed with care and shipped to your door.' },
+  ]
+  const items = (saved.length ? saved : fallback).filter((item) => item.title || item.text)
+  const kicker = str(node.content, 'kicker', '')
   return (
     <section className="mx-auto max-w-7xl">
       <div className="text-center">
-        <p className="text-[11px] font-bold tracking-[4px] text-muted">{str(node.content, 'kicker', 'SIMPLE & SAFE')}</p>
-        <h2 className="mt-1 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">{str(node.content, 'heading', 'How to order')}</h2>
+        {kicker ? <p className="text-[11px] font-bold tracking-[4px] text-muted">{kicker}</p> : null}
+        <h2 className={`font-display text-2xl font-extrabold tracking-tight sm:text-3xl${kicker ? ' mt-1' : ''}`}>{str(node.content, 'heading', 'How to order')}</h2>
       </div>
       <ol className="mt-7 grid list-none gap-3 p-0 sm:grid-cols-3 sm:gap-5">
         {items.slice(0, 3).map((item, index) => (
-          <li key={item.title} className="relative flex gap-4 rounded-2xl border border-border p-5 sm:flex-col sm:gap-0 sm:p-6">
+          <li key={item.title || index} className="relative flex gap-4 rounded-2xl border border-border p-5 sm:flex-col sm:gap-0 sm:p-6">
             <span className="absolute top-5 right-5 font-display text-4xl leading-none font-extrabold text-foreground/[.07] sm:top-6 sm:right-6 sm:text-5xl">0{index + 1}</span>
             <span className="grid size-11 shrink-0 place-items-center rounded-full bg-foreground/[.05] text-foreground/80"><IconMark name={item.icon || 'bag'} size={20} /></span>
             <span className="min-w-0 sm:mt-5">

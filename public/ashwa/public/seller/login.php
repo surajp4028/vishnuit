@@ -18,7 +18,8 @@ $error = ashwa_flash('error');
 $errorAlt = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     ashwa_require_csrf();
-    if (ashwa_login_rate_limited()) {
+    $loginId = (string)($_POST['id'] ?? $_POST['email'] ?? '');
+    if (ashwa_login_rate_limited($loginId)) {
         $error = 'Too many attempts. Please wait a few minutes.';
         if (ashwa_wants_json()) {
             ashwa_json(['ok' => false, 'code' => 'rate_limit', 'error' => $error, 'csrf' => ashwa_csrf_token()], 429);
@@ -26,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         // Checkbox present → 30-day cookie; unchecked omits the field → 1-day session.
         $remember = isset($_POST['remember']);
-        $result = ashwa_login_attempt((string)($_POST['id'] ?? $_POST['email'] ?? ''), (string)($_POST['password'] ?? ''), $remember, 'seller');
+        $result = ashwa_login_attempt($loginId, (string)($_POST['password'] ?? ''), $remember, 'seller');
         if (!$result['ok']) {
             $error = $result['error'];
             if (!empty($result['alt_login'])) {

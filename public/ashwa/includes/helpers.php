@@ -34,6 +34,31 @@ function ashwa_rupee(float|int|string $n): string
     return "\u{20B9}" . number_format($n, $decimals, '.', ',');
 }
 
+/**
+ * Product gallery entries that are really pictures. A PDF or other file picked into "images"
+ * (e.g. a digital product's download) must not end up in an <img>.
+ * @param mixed $raw JSON string or list of media keys / URLs
+ * @return list<string>
+ */
+function ashwa_image_keys(mixed $raw): array
+{
+    if (is_string($raw)) {
+        $raw = json_decode($raw, true);
+    }
+    $out = [];
+    foreach (is_array($raw) ? $raw : [] as $item) {
+        if (!is_string($item) || ($item = trim($item)) === '') {
+            continue;
+        }
+        $path = strtolower((string)(parse_url($item, PHP_URL_PATH) ?? $item));
+        $ext = pathinfo($path, PATHINFO_EXTENSION);
+        if ($ext === '' ? preg_match('#^https?://#i', $item) : in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'], true)) {
+            $out[] = $item;
+        }
+    }
+    return $out;
+}
+
 function ashwa_str(mixed $v, int $max = 255): string
 {
     $s = trim((string)$v);
@@ -72,7 +97,7 @@ function ashwa_is_local(): bool
  */
 function ashwa_show_dev_otp(): bool
 {
-    if (!ashwa_is_local()) {
+    if (!in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true) || !ashwa_is_local()) {
         return false;
     }
     return defined('ASHWA_SHOW_DEV_OTP') && ASHWA_SHOW_DEV_OTP === true;
@@ -139,6 +164,7 @@ function ashwa_view(string $template, array $vars = [], ?string $layout = 'store
 {
     // Snapshot shell name — templates may assign $layout for page/footer chrome.
     $ashwaShell = $layout;
+    $GLOBALS['ashwa_current_view'] ??= $template; // first view of the request: used for default titles / robots
     extract($vars, EXTR_SKIP);
     $tpl = function_exists('ashwa_locate_template')
         ? ashwa_locate_template($template)

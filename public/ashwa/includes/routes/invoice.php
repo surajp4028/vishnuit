@@ -20,21 +20,12 @@ if (!$order) {
     return;
 }
 
-// Seller always; customer if phone/email matches session
 $user = ashwa_current_user();
-$ok = $user && in_array($user['role'] ?? '', ['admin', 'seller'], true);
-if (!$ok && $user && ($user['role'] ?? '') === 'customer') {
-    $phone = preg_replace('/\D/', '', (string)($user['phone'] ?? ''));
-    $email = strtolower((string)($user['email'] ?? ''));
-    $ok = ($phone && $phone === preg_replace('/\D/', '', (string)$order['phone']))
-        || ($email !== '' && $email === strtolower((string)($order['email'] ?? '')));
-}
-if (!$ok) {
-    // Tokenless public link for guest checkout: allow with matching phone query (optional soft gate)
-    $qPhone = preg_replace('/\D/', '', (string)($_GET['phone'] ?? ''));
-    if ($qPhone && $qPhone === preg_replace('/\D/', '', (string)$order['phone'])) {
-        $ok = true;
-    }
+$ok = $user && (in_array($user['role'], ['admin', 'seller'], true)
+    || (!empty($order['owner_verified']) && (int)$order['customer_id'] === (int)$user['id']));
+$expires = (int)($_GET['expires'] ?? 0);
+if (!$ok && $expires >= time() && is_string($_GET['signature'] ?? null)) {
+    $ok = hash_equals(ashwa_invoice_signature($orderNo, $expires), $_GET['signature']);
 }
 if (!$ok) {
     ashwa_flash('error', 'Please log in to download this invoice.');

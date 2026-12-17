@@ -145,71 +145,114 @@ ashwa_add_filter('ashwa_checkout_gateway', static function ($prep, string $metho
     ];
 });
 
+/** Settle an authenticated capture once, including its coupon usage. */
+function razorpay_settle_capture(array $payment): ?array
+{
+    if (($payment['status'] ?? '') !== 'captured' || ($payment['currency'] ?? '') !== 'INR'
+        || empty($payment['order_id']) || empty($payment['id'])) return null;
+    $db = ashwa_db();
+    $orders = ashwa_table('orders');
+    $db->beginTransaction();
+    try {
+        $order = ashwa_fetch("SELECT * FROM `{$orders}` WHERE rzp_order_id=? AND pay_method='razorpay' FOR UPDATE", [$payment['order_id']]);
+        if (!$order || (int)round((float)$order['total'] * 100) !== (int)($payment['amount'] ?? -1)
+            || $order['status'] === 'cancelled' || !in_array($order['pay_status'], ['pending', 'paid'], true)
+            || ($order['pay_status'] === 'paid' && $order['utr'] !== $payment['id'])) {
+            $db->rollBack();
+            return null;
+        }
+        if ($order['pay_status'] === 'pending') {
+            ashwa_exec("UPDATE `{$orders}` SET pay_status='paid', utr=? WHERE id=?", [$payment['id'], $order['id']]);
+            if (!empty($order['coupon_code'])) {
+                ashwa_exec('UPDATE `' . ashwa_table('coupons') . '` SET used_count=used_count+1 WHERE code=?', [$order['coupon_code']]);
+            }
+            $order['pay_status'] = 'paid';
+            $order['utr'] = $payment['id'];
+        }
+        $db->commit();
+        return $order;
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
+
+ashwa_add_filter('ashwa_gateway_refund', static function ($handled, array $order, float $amount) {
+    if ($handled !== null || (string)($order['pay_method'] ?? '') !== 'razorpay') {
+        return $handled;
+    }
+    $payId = (string)($order['utr'] ?? '');
+    if ($payId === '' || !preg_match('/^pay_[a-zA-Z0-9]+$/D', $payId)) {
+        return ['ok' => false, 'error' => 'No Razorpay payment ID on this order.'];
+    }
+    $creds = razorpay_ready(ashwa_store_settings());
+    if (!$creds) {
+        return ['ok' => false, 'error' => 'Razorpay keys are missing.'];
+    }
+    $paise = (int)round($amount * 100);
+    if ($paise < 100) {
+        return ['ok' => false, 'error' => 'Razorpay refunds start at ₹1.00.'];
+    }
+    $ch = curl_init('https://api.razorpay.com/v1/payments/' . rawurlencode($payId) . '/refund');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_TIMEOUT => 15,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+        CURLOPT_USERPWD => $creds['key_id'] . ':' . $creds['secret'],
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode(['amount' => $paise, 'speed' => 'normal'], JSON_UNESCAPED_UNICODE),
+    ]);
+    $raw = curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    $json = json_decode((string)$raw, true) ?: [];
+    if ($code < 200 || $code >= 300 || empty($json['id'])) {
+        return ['ok' => false, 'error' => (string)($json['error']['description'] ?? 'Razorpay did not accept the refund.')];
+    }
+    return ['ok' => true, 'id' => (string)$json['id'], 'provider' => 'razorpay'];
+});
+
 ashwa_add_action('ashwa_api_dispatch', static function (string $action, string $method): void {
-    if ($action !== 'verify') {
-        return;
-    }
-    $store = ashwa_store_settings();
-    $creds = razorpay_ready($store);
-    $body = ashwa_api_json_body();
-    $ot = ashwa_table('orders');
-    if ($method === 'POST') {
-        if (!$creds) {
-            ashwa_json(['error' => 'Order not found.'], 404);
+    if ($action === 'razorpay-webhook' && $method === 'POST') {
+        $raw = file_get_contents('php://input', false, null, 0, 262145);
+        $secret = defined('ASHWA_RAZORPAY_WEBHOOK_SECRET') ? ASHWA_RAZORPAY_WEBHOOK_SECRET : '';
+        if (!$secret || !is_string($raw) || strlen($raw) > 262144
+            || !hash_equals(hash_hmac('sha256', $raw, $secret), (string)($_SERVER['HTTP_X_RAZORPAY_SIGNATURE'] ?? ''))) {
+            ashwa_json(['error' => 'Invalid webhook signature.'], 403);
         }
-        $rzpOrderId = (string)($body['razorpay_order_id'] ?? '');
-        $payId = (string)($body['razorpay_payment_id'] ?? '');
-        $sig = (string)($body['razorpay_signature'] ?? '');
-        $o = ashwa_fetch("SELECT id, pay_status, status FROM `{$ot}` WHERE rzp_order_id=? LIMIT 1", [$rzpOrderId]);
-        if (!$o) {
-            ashwa_json(['error' => 'Order not found.'], 404);
-        }
-        if (($o['pay_status'] ?? '') === 'paid') {
-            $paidOrder = ashwa_fetch("SELECT * FROM `{$ot}` WHERE id=?", [(int)$o['id']]);
-            ashwa_json([
-                'ok' => true,
-                'downloads' => $paidOrder ? ashwa_order_downloads($paidOrder) : [],
-                'downloadsPending' => false,
-            ]);
-        }
-        if (($o['pay_status'] ?? '') !== 'pending' || ($o['status'] ?? '') === 'cancelled') {
-            ashwa_json(['error' => "This order can't be paid any more."], 409);
-        }
-        if (!razorpay_verify_signature($rzpOrderId, $payId, $sig, $creds['secret'])) {
-            ashwa_json(['error' => 'Payment could not be verified.'], 400);
-        }
-        $full = ashwa_fetch("SELECT coupon_code FROM `{$ot}` WHERE id=?", [(int)$o['id']]);
-        ashwa_exec(
-            "UPDATE `{$ot}` SET pay_status='paid', utr=? WHERE id=? AND pay_status='pending'",
-            [substr($payId, 0, 40), (int)$o['id']]
-        );
-        if (!empty($full['coupon_code'])) {
-            ashwa_exec(
-                'UPDATE `' . ashwa_table('coupons') . '` SET used_count = used_count + 1 WHERE code=?',
-                [(string)$full['coupon_code']]
-            );
-        }
-        $paidOrder = ashwa_fetch("SELECT * FROM `{$ot}` WHERE id=?", [(int)$o['id']]);
-        ashwa_json([
-            'ok' => true,
-            'downloads' => $paidOrder ? ashwa_order_downloads($paidOrder) : [],
-            'downloadsPending' => false,
-        ]);
-    }
-    if ($method === 'DELETE') {
-        $rzpOrderId = (string)($body['razorpay_order_id'] ?? '');
-        $o = ashwa_fetch(
-            "SELECT id FROM `{$ot}` WHERE rzp_order_id=? AND pay_method='razorpay' AND pay_status='pending' AND status='new' LIMIT 1",
-            [$rzpOrderId]
-        );
-        if ($o) {
-            ashwa_exec(
-                "UPDATE `{$ot}` SET status='cancelled', pay_status='failed' WHERE id=? AND status='new' AND pay_status='pending'",
-                [(int)$o['id']]
-            );
+        $event = json_decode($raw, true);
+        if (($event['event'] ?? '') === 'payment.captured' && !razorpay_settle_capture($event['payload']['payment']['entity'] ?? [])) {
+            ashwa_json(['error' => 'Capture does not match a pending order.'], 409);
         }
         ashwa_json(['ok' => true]);
     }
+    if ($action !== 'verify') return;
+    if ($method !== 'POST') ashwa_json(['error' => 'Method not allowed.'], 405);
+    $body = ashwa_api_json_body();
+    ashwa_api_require_csrf($body);
+    $ref = (string)($body['razorpay_order_id'] ?? '');
+    $payId = (string)($body['razorpay_payment_id'] ?? '');
+    if (empty($_SESSION['gateway_orders'][$ref]) || time() - $_SESSION['gateway_orders'][$ref] > 86400) {
+        ashwa_json(['error' => 'Checkout session expired.'], 403);
+    }
+    $creds = razorpay_ready(ashwa_store_settings());
+    if (!$creds || !preg_match('/^pay_[a-zA-Z0-9]+$/D', $payId)
+        || !razorpay_verify_signature($ref, $payId, (string)($body['razorpay_signature'] ?? ''), $creds['secret'])) {
+        ashwa_json(['error' => 'Payment verification failed.'], 403);
+    }
+    $ch = curl_init('https://api.razorpay.com/v1/payments/' . rawurlencode($payId));
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 12, CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_USERPWD => $creds['key_id'] . ':' . $creds['secret'], CURLOPT_PROTOCOLS => CURLPROTO_HTTPS]);
+    $payment = json_decode((string)curl_exec($ch), true);
+    $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+    if ($status !== 200 || ($payment['order_id'] ?? '') !== $ref || ($payment['id'] ?? '') !== $payId
+        || !($order = razorpay_settle_capture($payment))) {
+        ashwa_json(['error' => 'Payment confirmation pending. Check the order before paying again.'], 409);
+    }
+    ashwa_json(['ok' => true, 'downloads' => ashwa_order_downloads($order), 'downloadsPending' => false]);
 });
 
 ashwa_add_action('ashwa_enqueue_scripts', static function (): void {

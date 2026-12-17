@@ -70,7 +70,7 @@ function ashwa_cart_lines_from_json(array $itemsRaw): ?array
         }
         $mrp = isset($prod['compare_price']) ? (float)$prod['compare_price'] : 0.0;
         $subtotal += $price * $qty;
-        $imgs = json_decode($prod['images'] ?? '[]', true) ?: [];
+        $imgs = ashwa_image_keys($prod['images'] ?? '[]');
         $gstClass = isset($prod['gst_class']) && $prod['gst_class'] !== null && $prod['gst_class'] !== ''
             ? (string)$prod['gst_class']
             : null;

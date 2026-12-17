@@ -154,7 +154,7 @@ function ashwa_sanitize_popups(mixed $raw): array
             'title' => ashwa_str((string)($p['title'] ?? ''), 80),
             'body' => ashwa_str((string)($p['body'] ?? ''), 280),
             'cta' => ashwa_str((string)($p['cta'] ?? ''), 30),
-            'link' => ashwa_popup_link((string)($p['link'] ?? '')),
+            'link' => ashwa_store_href(ashwa_popup_link((string)($p['link'] ?? ''))),
             'bg' => ashwa_popup_hex((string)($p['bg'] ?? ''), '#ffffff'),
             'color' => ashwa_popup_hex((string)($p['color'] ?? ''), '#0a0f1f'),
             'accent' => ashwa_popup_hex((string)($p['accent'] ?? ''), '#1d4ed8'),

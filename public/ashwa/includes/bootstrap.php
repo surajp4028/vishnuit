@@ -6,7 +6,10 @@ declare(strict_types=1);
  */
 
 define('ASHWA_ROOT', dirname(__DIR__));
-define('ASHWA_VERSION', '1.1.0');
+define('ASHWA_VERSION', '1.3.0');
+// Theme the store falls back to when the active theme lacks a template (like WordPress's WP_DEFAULT_THEME).
+// Core code never names a theme; it asks ashwa_theme_file() / ashwa_locate_template().
+define('ASHWA_DEFAULT_THEME', 'roar');
 
 $configFile = ASHWA_ROOT . '/config/ashwa-config.php';
 $installed = is_file($configFile);
@@ -15,15 +18,24 @@ if ($installed) {
     require_once $configFile;
 }
 
+// Ed25519 public key Vishnuit signs catalog items and core releases with (ashwa_package_verified()).
+// A shop's config may define its own key first to trust a different publisher.
+if (!defined('ASHWA_PACKAGE_PUBLIC_KEY')) {
+    define('ASHWA_PACKAGE_PUBLIC_KEY', '6AyFL7OxqDrsnyzjeB4/6jz7E/m0O8kYf9m2ymqicas=');
+}
+
 require_once ASHWA_ROOT . '/includes/helpers.php';
 require_once ASHWA_ROOT . '/includes/og-card.php';
 require_once ASHWA_ROOT . '/includes/icons.php';
 require_once ASHWA_ROOT . '/includes/seller-ui.php';
 require_once ASHWA_ROOT . '/includes/security.php';
+require_once ASHWA_ROOT . '/includes/packages.php';
 require_once ASHWA_ROOT . '/includes/db.php';
 require_once ASHWA_ROOT . '/includes/options.php';
 require_once ASHWA_ROOT . '/includes/hooks.php';
 require_once ASHWA_ROOT . '/includes/theme.php';
+require_once ASHWA_ROOT . '/includes/theme-settings.php';
+require_once ASHWA_ROOT . '/includes/theme-template.php';
 require_once ASHWA_ROOT . '/includes/theme-editor.php';
 require_once ASHWA_ROOT . '/includes/plugins.php';
 require_once ASHWA_ROOT . '/includes/marketplace.php';
@@ -54,6 +66,8 @@ require_once ASHWA_ROOT . '/includes/page-builder.php';
 require_once ASHWA_ROOT . '/includes/appearance.php';
 require_once ASHWA_ROOT . '/includes/popups.php';
 require_once ASHWA_ROOT . '/includes/products-meta.php';
+require_once ASHWA_ROOT . '/includes/inventory.php';
+require_once ASHWA_ROOT . '/includes/redirects.php';
 require_once ASHWA_ROOT . '/includes/products-xlsx.php';
 require_once ASHWA_ROOT . '/includes/digital.php';
 require_once ASHWA_ROOT . '/includes/updater.php';
@@ -121,38 +135,26 @@ function ashwa_is_installed(): bool
 
 function ashwa_base_url(): string
 {
-    // Prefer the request host so 127.0.0.1 vs localhost never drops the session cookie mid-nav.
-    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
-    $scheme = $https ? 'https' : 'http';
-    $host = $_SERVER['HTTP_HOST'] ?? '';
-    if ($host !== '') {
-        $script = $_SERVER['SCRIPT_NAME'] ?? '';
-        // Pretty URLs (e.g. /invoice/ORD.pdf under php -S) are not PHP entrypoints —
-        // dirname() would wrongly become /invoice and break ashwa_request_path().
-        if ($script === '' || !str_ends_with(strtolower($script), '.php')) {
-            $script = '/index.php';
-        }
-        $dir = str_replace('\\', '/', dirname($script));
-        if (str_ends_with($dir, '/seller') || str_ends_with($dir, '/install')) {
+    $requestHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    $loopback = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
+        && preg_match('/^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/D', $requestHost);
+    if ($loopback) {
+        $script = (string)($_SERVER['SCRIPT_NAME'] ?? '/index.php');
+        $dir = dirname($script);
+        $dir = preg_replace('#/(?:seller|install)$#', '', $dir);
+        $uri = (string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+        if (str_ends_with($dir, '/public') && !str_starts_with($uri, $dir . '/')) {
             $dir = dirname($dir);
         }
-        // Behind the install folder's .htaccess the URL is /ashwa/shop while the script is /ashwa/public/index.php.
-        if (str_ends_with($dir, '/public')) {
-            $uriPath = (string)(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
-            if ($uriPath !== $dir && !str_starts_with($uriPath, $dir . '/')) {
-                $dir = dirname($dir);
-            }
-        }
-        if ($dir === '/' || $dir === '\\' || $dir === '.') {
-            $dir = '';
-        }
-        return rtrim($scheme . '://' . $host . $dir, '/');
+        $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+        return ($https ? 'https://' : 'http://') . $requestHost . ($dir === '.' ? '' : rtrim($dir, '/'));
     }
     if (defined('ASHWA_SITE_URL') && ASHWA_SITE_URL) {
         return rtrim(ASHWA_SITE_URL, '/');
     }
-    return 'http://localhost';
+    $dir = dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
+    $dir = preg_replace('#/(?:public/)?(?:seller|install)$|/public$#', '', $dir);
+    return 'http://localhost' . ($dir === '.' ? '' : rtrim((string)$dir, '/'));
 }
 
 /** Request path relative to the store root: "shop/x" for /ashwa/shop/x. */
@@ -194,6 +196,30 @@ function ashwa_web_path(string $path = ''): string
         return $prefix === '' ? '/' : $prefix . '/';
     }
     return ($prefix === '' ? '' : $prefix) . '/' . $path;
+}
+
+/**
+ * Seller-entered link (banner, popup) → safe href. "/shop" means the store's shop page, so it gets
+ * the install folder in front (localhost/ashwa/shop, not localhost/shop). http(s) and #anchors pass
+ * through; anything else (javascript:, //host, backslashes) becomes ''.
+ */
+function ashwa_store_href(string $link): string
+{
+    $link = trim($link);
+    if ($link === '' || str_contains($link, '\\') || preg_match('/[\x00-\x20]/', $link)) {
+        return '';
+    }
+    if (preg_match('#^https?://[^/]#i', $link) || str_starts_with($link, '#')) {
+        return $link;
+    }
+    if (!str_starts_with($link, '/') || str_starts_with($link, '//')) {
+        return '';
+    }
+    $prefix = rtrim(ashwa_web_path(''), '/');
+    if ($prefix !== '' && ($link === $prefix || str_starts_with($link, $prefix . '/'))) {
+        return $link; // already includes the install folder
+    }
+    return ashwa_web_path($link);
 }
 
 function ashwa_asset(string $path): string

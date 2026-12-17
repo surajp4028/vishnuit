@@ -5,37 +5,50 @@ declare(strict_types=1);
 
 function ashwa_rate_limit_path(string $key): string
 {
-    $safe = preg_replace('/[^a-zA-Z0-9._:-]+/', '_', $key) ?: 'x';
-    return rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'ashwa_rl_' . md5($safe) . '.json';
+    $dir = ASHWA_ROOT . '/storage/rate-limits';
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        return '';
+    }
+    return $dir . '/' . hash('sha256', $key) . '.json';
 }
 
 function ashwa_rate_limit(string $key, int $max = 8, int $windowSec = 600): bool
 {
     $file = ashwa_rate_limit_path($key);
-    $now = time();
-    $data = ['t' => $now, 'n' => 0];
-    if (is_file($file)) {
-        $raw = @file_get_contents($file);
-        $parsed = is_string($raw) ? json_decode($raw, true) : null;
-        if (is_array($parsed) && isset($parsed['t'], $parsed['n'])) {
-            $data = ['t' => (int)$parsed['t'], 'n' => (int)$parsed['n']];
+    $handle = $file === '' ? false : @fopen($file, 'c+');
+    if (!$handle) {
+        return false;
+    }
+    try {
+        if (!flock($handle, LOCK_EX)) {
+            return false;
         }
+        $now = time();
+        $bucket = json_decode((string)stream_get_contents($handle), true);
+        if (!is_array($bucket) || $now >= ($bucket['t'] ?? 0) + $windowSec) {
+            $bucket = ['t' => $now, 'n' => 0];
+        }
+        $bucket['n']++;
+        rewind($handle);
+        return ftruncate($handle, 0) && fwrite($handle, json_encode($bucket)) !== false && $bucket['n'] <= $max;
+    } finally {
+        fclose($handle);
     }
-    if ($now - $data['t'] > $windowSec) {
-        $data = ['t' => $now, 'n' => 1];
-    } else {
-        $data['n']++;
-    }
-    @file_put_contents($file, json_encode($data), LOCK_EX);
-    return $data['n'] <= $max;
 }
 
 /** Drop a throttle bucket (e.g. after a successful login). */
 function ashwa_rate_limit_clear(string $key): void
 {
     $file = ashwa_rate_limit_path($key);
-    if (is_file($file)) {
-        @unlink($file);
+    if ($file === '' || !is_file($file) || !($handle = @fopen($file, 'r+'))) {
+        return;
+    }
+    try {
+        if (flock($handle, LOCK_EX)) {
+            ftruncate($handle, 0);
+        }
+    } finally {
+        fclose($handle);
     }
 }
 

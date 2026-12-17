@@ -29,6 +29,8 @@
     }
 
     function start() {
+      // Theme setting "Play more photos on hover" (Appearance → Customize).
+      if (document.body && document.body.getAttribute('data-theme-card-hover') === '0') return;
       if (timer) return;
       i = 1;
       paint();

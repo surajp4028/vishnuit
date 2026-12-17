@@ -161,6 +161,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ashwa_redirect(ashwa_url('seller/orders.php?o=' . (int)$order['id']));
     }
 
+    if ($action === 'refund' && $order) {
+        $amount = (float)($_POST['amount'] ?? 0);
+        $out = ashwa_order_refund($order, $amount);
+        ashwa_flash(!empty($out['ok']) ? 'ok' : 'error', (string)($out['message'] ?? $out['error'] ?? 'Refund failed.'));
+        ashwa_redirect(ashwa_url('seller/orders.php?o=' . (int)$order['id']));
+    }
+    if ($action === 'cod_remit' && $order) {
+        $amt = (float)($_POST['amount'] ?? $order['total'] ?? 0);
+        try {
+            ashwa_exec("UPDATE `{$t}` SET cod_remitted=? WHERE id=?", [$amt, (int)$order['id']]);
+            ashwa_flash('ok', 'COD remittance saved.');
+        } catch (Throwable $e) {
+            ashwa_flash('error', 'Could not save remittance. Run the latest database migration.');
+        }
+        ashwa_redirect(ashwa_url('seller/orders.php?o=' . (int)$order['id']));
+    }
+
     if ($action === 'patch' && $order) {
         $sets = [];
         $args = [];
@@ -182,6 +199,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $log[] = ['s' => $st, 'at' => gmdate('c')];
                     $sets[] = 'status_log=?';
                     $args[] = json_encode($log, JSON_UNESCAPED_UNICODE);
+                }
+                if ($st === 'cancelled' && $prevStatus !== 'cancelled' && function_exists('ashwa_inventory_release_order')) {
+                    ashwa_inventory_release_order($order);
                 }
             }
         }
@@ -294,6 +314,8 @@ foreach ($orders as $o) {
         'pay_method' => (string)$o['pay_method'],
         'utr' => $o['utr'] ?? null,
         'pay_status' => (string)$o['pay_status'],
+        'refunds' => is_string($o['refunds'] ?? null) ? (json_decode((string)$o['refunds'], true) ?: []) : (is_array($o['refunds'] ?? null) ? $o['refunds'] : []),
+        'cod_remitted' => isset($o['cod_remitted']) ? (float)$o['cod_remitted'] : null,
         'status' => (string)$o['status'],
         'note' => $o['note'] ?? null,
         'created_at' => (string)$o['created_at'],
@@ -378,7 +400,7 @@ ob_start();
 
 <script>
 (function(){
-  var orders = <?= json_encode($client, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+  var orders = <?= json_encode($client, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
   var openId = <?= (int)$openId ?>;
   var csrf = <?= json_encode(ashwa_csrf_token()) ?>;
   var card = <?= json_encode($card) ?>;
@@ -632,6 +654,24 @@ ob_start();
     return html;
   }
 
+  function refundHtml(open){
+    var rows = open.refunds || [];
+    var paid = open.pay_status==='paid' || open.pay_status==='verified' || open.pay_status==='refunded';
+    var html = '<div class="mt-3 border-t border-border pt-3">';
+    html += '<p class="text-xs font-bold tracking-widest text-muted">REFUND &amp; REMITTANCE</p>';
+    if(rows.length){
+      html += rows.map(function(r){
+        return '<p class="mt-1 text-xs">₹'+Number(r.amount||0).toFixed(2)+(r.id?(' · '+esc(r.id)):'')+(r.ok===false?' · failed':'')+'</p>';
+      }).join('');
+    }
+    if(paid && open.pay_method==='razorpay'){
+      html += '<div class="mt-2 flex flex-wrap items-center gap-2"><input data-refund-amount type="number" min="1" step="0.01" placeholder="Amount ₹" class="w-28 rounded-lg border border-border px-2 py-1.5 text-sm"><button type="button" data-refund class="rounded-full bg-foreground px-3 py-1.5 text-xs font-bold text-background">Refund via Razorpay</button></div>';
+    } else if(open.pay_method==='cod'){
+      html += '<div class="mt-2 flex flex-wrap items-center gap-2"><input data-cod-amount type="number" min="0" step="0.01" value="'+(open.cod_remitted!=null?open.cod_remitted:open.total)+'" class="w-28 rounded-lg border border-border px-2 py-1.5 text-sm"><button type="button" data-cod-remit class="rounded-full border border-border px-3 py-1.5 text-xs font-bold">Mark COD remitted</button></div>';
+    }
+    html += '</div>';
+    return html;
+  }
   function paintPanel(){
     if(!open){ overlay.classList.add('hidden'); overlay.classList.remove('flex'); return; }
     overlay.classList.remove('hidden'); overlay.classList.add('flex');
@@ -746,7 +786,7 @@ ob_start();
       contactHtml+
       '<div class="'+card+' divide-y divide-border">'+itemsHtml+'</div>'+
       '<div class="'+card+' p-4"><div class="flex items-center justify-between gap-2"><p class="text-xs font-bold tracking-widest text-muted">PAYMENT</p><span class="rounded-full px-2.5 py-1 text-[11px] font-bold '+(PAY_COLOR[open.pay_status]||'')+'">'+(PAY_LABEL[open.pay_status]||open.pay_status)+'</span></div>'+
-      '<p class="mt-1.5 text-sm"><b>'+(PAY_METHOD[open.pay_method]||open.pay_method)+'</b>'+(open.utr?' · UTR <span class="font-mono font-semibold">'+esc(open.utr)+'</span>':'')+'</p>'+payBtns+'</div>'+
+      '<p class="mt-1.5 text-sm"><b>'+(PAY_METHOD[open.pay_method]||open.pay_method)+'</b>'+(open.utr?' · UTR <span class="font-mono font-semibold">'+esc(open.utr)+'</span>':'')+'</p>'+payBtns+refundHtml(open)+'</div>'+
       '<div class="'+card+' p-4"><div class="flex items-center justify-between gap-2"><p class="text-xs font-bold tracking-widest text-muted">ORDER STATUS</p><span class="rounded-full px-2.5 py-1 text-[11px] font-bold '+(ORDER_COLOR[open.status]||'')+'">'+(ORDER_LABEL[open.status]||open.status)+'</span></div>'+statusHtml+'</div>'+
       shipHtml+trkHtml+
       '<div class="'+card+' space-y-2 p-4"><p class="text-xs font-bold tracking-widest text-muted">PRIVATE NOTE</p>'+
@@ -775,6 +815,14 @@ ob_start();
 
   bodyEl.addEventListener('click', function(e){
     var pay=e.target.closest('[data-pay]');
+    if(e.target.closest('[data-refund]')){
+      var amt = bodyEl.querySelector('[data-refund-amount]');
+      post({action:'refund', id:open.id, amount: amt ? amt.value : ''}); return;
+    }
+    if(e.target.closest('[data-cod-remit]')){
+      var c = bodyEl.querySelector('[data-cod-amount]');
+      post({action:'cod_remit', id:open.id, amount: c ? c.value : ''}); return;
+    }
     if(pay){ post({action:'patch', id:open.id, pay_status:pay.getAttribute('data-pay')}); return; }
     var st=e.target.closest('[data-status]');
     if(st){

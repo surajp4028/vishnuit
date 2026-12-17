@@ -4,6 +4,7 @@ $here = $here ?? basename($_SERVER['SCRIPT_NAME'] ?? '');
 $appearTabs = [
     ['href' => 'appearance-site.php', 'label' => 'Overview', 'icon' => 'layout-grid'],
     ['href' => 'appearance-theme-library.php', 'label' => 'Themes', 'icon' => 'image'],
+    ['href' => 'appearance-customize.php', 'label' => 'Customize', 'icon' => 'sliders-horizontal'],
     ['href' => 'appearance-plugins.php', 'label' => 'Plugins', 'icon' => 'package'],
     ['href' => 'appearance-general.php', 'label' => 'General', 'icon' => 'palette'],
     ['href' => 'appearance-header.php', 'label' => 'Header', 'icon' => 'store'],

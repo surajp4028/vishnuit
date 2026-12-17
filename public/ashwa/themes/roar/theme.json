@@ -1,0 +1,218 @@
+{
+  "name": "Roar",
+  "slug": "roar",
+  "version": "1.2.0",
+  "author": "Ashwa",
+  "description": "Ashwa default storefront theme. Homepage, shop, product, cart, account, blog and pages share one header and footer.",
+  "screenshot": "screenshot.png",
+  "icon": "icon.png",
+  "text_domain": "roar",
+  "supports": [
+    "appearance_screens",
+    "coded_front",
+    "design_style",
+    "theme_settings"
+  ],
+  "assets": {
+    "styles": [
+      "css/vishnuit-tw.css",
+      "css/ashwa-extras.css"
+    ],
+    "scripts": [
+      "js/wishlist.js",
+      "js/announce-bar.js",
+      "js/card-images.js",
+      "js/product-video.js",
+      "js/store-popups.js",
+      "js/store-chrome.js"
+    ],
+    "served_from": "public/assets"
+  },
+  "templates": [
+    "front-page.php",
+    "home.php",
+    "page.php",
+    "single.php",
+    "archive.php",
+    "archive-product.php",
+    "single-product.php",
+    "404.php",
+    "index.php",
+    "header.php",
+    "footer.php"
+  ],
+  "page_templates": {
+    "default": "Theme default",
+    "full_width": "Full width"
+  },
+  "demo": {
+    "file": "inc/demo-seed.php",
+    "importer": "ashwa_seed_demo",
+    "title": "Roar demo",
+    "changes": [
+      "Home is replaced with the Roar Builder layout",
+      "Banners, offer marquee and the welcome popup are replaced",
+      "About, contact, privacy, terms, shipping and refund pages are rewritten",
+      "Demo categories, products, a blog post and a coupon are added (existing links are skipped)",
+      "Undo puts the home, policy pages and storefront settings back and removes the demo products, categories, post and coupon you have not used or edited."
+    ]
+  },
+  "settings": [
+    {
+      "id": "cards",
+      "label": "Product cards",
+      "description": "How products look in the shop, on the homepage and in search.",
+      "settings": [
+        {
+          "id": "card_ratio",
+          "type": "select",
+          "label": "Photo shape",
+          "default": "3 / 4",
+          "css_var": "--roar-card-ratio",
+          "options": [
+            {
+              "value": "3 / 4",
+              "label": "Portrait 3:4"
+            },
+            {
+              "value": "4 / 5",
+              "label": "Classic 4:5"
+            },
+            {
+              "value": "2 / 3",
+              "label": "Tall 2:3"
+            },
+            {
+              "value": "1 / 1",
+              "label": "Square 1:1"
+            }
+          ]
+        },
+        {
+          "id": "card_radius",
+          "type": "range",
+          "label": "Corner roundness (0 = sharp)",
+          "min": 0,
+          "max": 28,
+          "step": 2,
+          "unit": "px",
+          "default": 0,
+          "css_var": "--roar-card-radius"
+        },
+        {
+          "id": "card_hover",
+          "type": "checkbox",
+          "label": "Play more photos on hover",
+          "default": true,
+          "body_attr": true
+        },
+        {
+          "id": "card_discount",
+          "type": "checkbox",
+          "label": "Show discount percentage",
+          "default": true,
+          "body_attr": true
+        },
+        {
+          "id": "card_swatches",
+          "type": "checkbox",
+          "label": "Show colour swatches",
+          "default": true,
+          "body_attr": true
+        },
+        {
+          "id": "card_wishlist",
+          "type": "checkbox",
+          "label": "Show wishlist heart",
+          "default": true,
+          "body_attr": true
+        },
+        {
+          "id": "sale_color",
+          "type": "color",
+          "label": "Sale and low-stock colour",
+          "default": "#ff3f6c",
+          "css_var": "--roar-sale"
+        }
+      ]
+    },
+    {
+      "id": "shop",
+      "label": "Shop page",
+      "description": "Product grid on the shop and category pages.",
+      "settings": [
+        {
+          "id": "shop_columns",
+          "type": "radio",
+          "label": "Products per row on desktop",
+          "default": "4",
+          "body_attr": true,
+          "options": [
+            {
+              "value": "3",
+              "label": "3"
+            },
+            {
+              "value": "4",
+              "label": "4"
+            },
+            {
+              "value": "5",
+              "label": "5"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home",
+      "label": "Homepage",
+      "description": "The hero slider at the top of the homepage.",
+      "settings": [
+        {
+          "id": "hero_height",
+          "type": "radio",
+          "label": "Slider height on desktop",
+          "default": "standard",
+          "body_attr": true,
+          "options": [
+            {
+              "value": "compact",
+              "label": "Compact"
+            },
+            {
+              "value": "standard",
+              "label": "Standard"
+            },
+            {
+              "value": "tall",
+              "label": "Tall"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "menus": {
+    "primary": {
+      "label": "Primary Menu",
+      "hint": "Main top navigation bar"
+    },
+    "secondary": {
+      "label": "Secondary Menu",
+      "hint": "Category strip under the header"
+    },
+    "footer_1": {
+      "label": "Footer Column 1",
+      "hint": "First footer link column"
+    },
+    "footer_2": {
+      "label": "Footer Column 2",
+      "hint": "Second footer link column"
+    },
+    "mobile": {
+      "label": "Mobile Drawer",
+      "hint": "Links in the mobile slide-out menu"
+    }
+  }
+}

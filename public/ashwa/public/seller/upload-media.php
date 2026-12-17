@@ -21,7 +21,7 @@ if ($method === 'POST') {
     $finfo = new finfo(FILEINFO_MIME_TYPE);
     $mime = $finfo->file((string)$file['tmp_name']) ?: '';
     $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
-    if (!isset($allowed[$mime])) {
+    if (!isset($allowed[$mime]) || !ashwa_image_fits_budget($file['tmp_name'])) {
         ashwa_json(['ok' => false, 'error' => 'Only JPG, PNG, WEBP or GIF images are allowed.'], 422);
     }
     if ((int)($file['size'] ?? 0) > 8 * 1024 * 1024) {

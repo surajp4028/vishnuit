@@ -58,7 +58,68 @@ function ashwa_digital_files_normalize(mixed $raw): array
 
 function ashwa_digital_files_json(array $files): string
 {
+    $files = ashwa_digital_files_normalize($files);
+    ashwa_protect_paid_media($files);
     return json_encode(array_values($files), JSON_UNESCAPED_UNICODE);
+}
+
+/** Record paid media outside the public tree before publishing its product. */
+function ashwa_protect_paid_media(array $files): void
+{
+    foreach ($files as $file) {
+        $path = (string)$file['path'];
+        $media = ashwa_fetch('SELECT sizes FROM ' . ashwa_table('media') . ' WHERE path=? LIMIT 1', [$path]);
+        $paths = [$path];
+        foreach (json_decode((string)($media['sizes'] ?? ''), true) ?: [] as $size) {
+            if (is_array($size) && isset($size['file'])) {
+                $paths[] = (string)$size['file'];
+            }
+        }
+        foreach ($paths as $rel) {
+            if (!preg_match('#^[a-z0-9_-][a-z0-9._/-]*$#iD', $rel) || str_contains($rel, '..')
+                || str_contains('/' . $rel, '/.') || str_contains($rel, '//') || str_ends_with($rel, '/')) {
+                throw new RuntimeException('Unsupported paid media path.');
+            }
+            $marker = ASHWA_ROOT . '/storage/download-guards/' . $rel;
+            $dir = dirname($marker);
+            if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+                throw new RuntimeException('Cannot protect paid media.');
+            }
+            if (!is_file($marker) && !touch($marker)) {
+                throw new RuntimeException('Cannot protect paid media.');
+            }
+        }
+    }
+}
+
+/** Keep historical paid-order attachments protected when a product is edited or removed. */
+function ashwa_index_paid_media(): void
+{
+    $mediaRoot = ASHWA_ROOT . '/storage/download-guards';
+    if (!is_dir($mediaRoot) && !@mkdir($mediaRoot, 0700, true) && !is_dir($mediaRoot)) {
+        throw new RuntimeException('Cannot initialize paid media protection.');
+    }
+    foreach (['products' => 'digital_files', 'orders' => 'items'] as $table => $column) {
+        $last = 0;
+        $name = ashwa_table($table);
+        $filter = $table === 'orders' ? "items LIKE '%digital_files%'" : "product_type='digital'";
+        do {
+            $rows = ashwa_fetch_all("SELECT id, {$column} FROM {$name} WHERE id>? AND {$filter} ORDER BY id LIMIT 200", [$last]);
+            foreach ($rows as $row) {
+                $last = (int)$row['id'];
+                if ($table === 'products') {
+                    ashwa_protect_paid_media(ashwa_digital_files_normalize($row[$column]));
+                } else {
+                    foreach (json_decode((string)$row[$column], true) ?: [] as $line) {
+                        ashwa_protect_paid_media(ashwa_digital_files_normalize($line['digital_files'] ?? []));
+                    }
+                }
+            }
+        } while (count($rows) === 200);
+    }
+    if (!touch($mediaRoot . '/.ready')) {
+        throw new RuntimeException('Could not finish protecting paid media.');
+    }
 }
 
 /** Absolute path on disk for a relative uploads key, or null if missing/unsafe. */
@@ -71,7 +132,7 @@ function ashwa_digital_file_abs(string $path): ?string
     $full = ashwa_uploads_dir() . '/' . $path;
     $realUploads = realpath(ashwa_uploads_dir());
     $realFile = realpath($full);
-    if (!$realUploads || !$realFile || !str_starts_with($realFile, $realUploads) || !is_file($realFile)) {
+    if (!$realUploads || !$realFile || !str_starts_with($realFile, $realUploads . DIRECTORY_SEPARATOR) || !is_file($realFile)) {
         return null;
     }
     return $realFile;
@@ -132,7 +193,7 @@ function ashwa_digital_download_url(string $orderNo, int $productId, int $fileIn
 {
     $exp = time() + max(3600, $ttl);
     $payload = $orderNo . '|' . $productId . '|' . $fileIndex . '|' . $exp;
-    $key = defined('ASHWA_AUTH_KEY') ? (string)ASHWA_AUTH_KEY : 'ashwa';
+    $key = (string)ASHWA_AUTH_KEY;
     $sig = hash_hmac('sha256', $payload, $key);
     $token = rtrim(strtr(base64_encode($orderNo . ':' . $productId . ':' . $fileIndex . ':' . $exp . ':' . $sig), '+/', '-_'), '=');
     return ashwa_url('download/' . rawurlencode($token));
@@ -167,7 +228,7 @@ function ashwa_digital_parse_token(string $token): ?array
         return null;
     }
     $payload = $orderNo . '|' . $productId . '|' . $fileIndex . '|' . $exp;
-    $key = defined('ASHWA_AUTH_KEY') ? (string)ASHWA_AUTH_KEY : 'ashwa';
+    $key = (string)ASHWA_AUTH_KEY;
     $expect = hash_hmac('sha256', $payload, $key);
     if (!hash_equals($expect, (string)$sig)) {
         return null;
@@ -287,15 +348,17 @@ function ashwa_digital_serve_download(string $token): never
     $items = json_decode((string)($order['items'] ?? '[]'), true) ?: [];
     $files = [];
     $productName = 'file';
+    $ordered = false;
     foreach ($items as $line) {
         if (!is_array($line) || (int)($line['id'] ?? 0) !== $parsed['product_id']) {
             continue;
         }
+        $ordered = true;
         $productName = (string)($line['name'] ?? 'file');
         $files = ashwa_digital_files_normalize($line['digital_files'] ?? []);
         break;
     }
-    if (!$files) {
+    if (!$files && $ordered) {
         $prod = ashwa_fetch('SELECT * FROM `' . ashwa_table('products') . '` WHERE id=?', [$parsed['product_id']]);
         if ($prod) {
             $files = ashwa_digital_files_for_product($prod);

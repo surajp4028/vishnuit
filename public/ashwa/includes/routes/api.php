@@ -232,27 +232,38 @@ if ($action === 'coupons') {
     ashwa_json(['error' => 'Not found'], 404);
 }
 
-/* -------- customer wishlist -------- */
+/* -------- wishlist (guest session or customer account) -------- */
 if ($action === 'wishlist') {
-    $u = ashwa_current_user();
-    if (!$u || ($u['role'] ?? '') !== 'customer') {
-        ashwa_json(['error' => 'Please log in.', 'login' => true], 401);
-    }
-    $uid = (int)$u['id'];
+    $guest = ashwa_wishlist_customer_id() === null;
 
     if ($method === 'GET') {
-            $products = ashwa_wishlist_products($uid);
+        $lookup = [];
+        foreach (explode(',', (string)($_GET['ids'] ?? '')) as $rawId) {
+            $pid = (int)trim($rawId);
+            if ($pid > 0) {
+                $lookup[] = $pid;
+            }
+            if (count($lookup) >= 40) {
+                break;
+            }
+        }
+        $products = $lookup
+            ? ashwa_wishlist_products_for_ids($lookup)
+            : ($guest ? [] : ashwa_wishlist_current_products());
+        $ids = $lookup ?: ($guest ? [] : ashwa_wishlist_current_ids());
         ashwa_json([
-            'ids' => ashwa_wishlist_ids($uid),
+            'ids' => $ids,
+            'guest' => $guest,
             'products' => array_map(static function (array $p): array {
-                $imgs = json_decode($p['images'] ?? '[]', true) ?: [];
+                $imgs = ashwa_image_keys($p['images'] ?? '[]');
                 $first = $imgs[0] ?? null;
+                $url = $first ? (function_exists('ashwa_media_url') ? ashwa_media_url($first) : ashwa_upload_url((string)$first)) : null;
                 return [
                     'id' => (int)$p['id'],
                     'slug' => $p['slug'],
                     'name' => $p['name'],
                     'price' => (float)$p['price'],
-                    'image' => $first ? ashwa_upload_url((string)$first) : null,
+                    'image' => $url,
                     'images' => $imgs,
                 ];
             }, $products),
@@ -261,6 +272,30 @@ if ($action === 'wishlist') {
 
     $body = ashwa_api_json_body();
     ashwa_api_require_csrf($body);
+
+    if ($method === 'POST' && !empty($body['merge']) && is_array($body['ids'] ?? null)) {
+        $uid = ashwa_wishlist_customer_id();
+        if ($uid === null) {
+            ashwa_json(['error' => 'Please log in.', 'login' => true], 401);
+        }
+        foreach ($body['ids'] as $rawId) {
+            $pid = (int)$rawId;
+            if ($pid < 1) {
+                continue;
+            }
+            $p = ashwa_fetch('SELECT id FROM `' . ashwa_table('products') . "` WHERE id=? AND status='active' LIMIT 1", [$pid]);
+            if (!$p || ashwa_is_wished($uid, $pid)) {
+                continue;
+            }
+            try {
+                ashwa_toggle_wishlist($uid, $pid);
+            } catch (Throwable) {
+                break;
+            }
+        }
+        ashwa_json(['ok' => true, 'ids' => ashwa_wishlist_ids($uid), 'guest' => false]);
+    }
+
     $productId = (int)($body['product_id'] ?? $_GET['product_id'] ?? 0);
     if ($productId < 1) {
         ashwa_json(['error' => 'Pick a product.'], 422);
@@ -272,18 +307,26 @@ if ($action === 'wishlist') {
             ashwa_json(['error' => 'Product not found.'], 404);
         }
         try {
-            $r = ashwa_toggle_wishlist($uid, $productId);
-            ashwa_json(['ok' => true, 'on' => $r['on']]);
+            $r = ashwa_toggle_wishlist_current($productId);
+            ashwa_json(['ok' => true, 'on' => $r['on'], 'guest' => $guest]);
         } catch (Throwable $e) {
             ashwa_json(['error' => $e->getMessage()], 422);
         }
     }
 
     if ($method === 'DELETE') {
-        if (ashwa_is_wished($uid, $productId)) {
-            ashwa_toggle_wishlist($uid, $productId);
+        $uid = ashwa_wishlist_customer_id();
+        if ($uid !== null) {
+            if (ashwa_is_wished($uid, $productId)) {
+                ashwa_toggle_wishlist($uid, $productId);
+            }
+        } else {
+            ashwa_wishlist_guest_set(array_values(array_filter(
+                ashwa_wishlist_guest_ids(),
+                static fn(int $id): bool => $id !== $productId
+            )));
         }
-        ashwa_json(['ok' => true, 'on' => false]);
+        ashwa_json(['ok' => true, 'on' => false, 'guest' => $guest]);
     }
 
     ashwa_json(['error' => 'Not found'], 404);
@@ -444,12 +487,15 @@ if ($action === 'forgot' && $method === 'POST') {
     if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         ashwa_json(['error' => 'Please enter a valid email.'], 422);
     }
+    if (!ashwa_rate_limit('reset-ip:' . ashwa_login_client_ip(), 15, 900)
+        || !ashwa_rate_limit('reset-target:' . hash('sha256', $email), 3, 900)) {
+        ashwa_json(['ok' => true]);
+    }
     $u = ashwa_fetch(
         'SELECT id, name, email, status FROM `' . ashwa_table('users') . "` WHERE email=? AND status='active' LIMIT 1",
         [$email]
     );
     $devOtp = null;
-    $mailFailed = false;
     if ($u) {
         $code = (string)random_int(100000, 999999);
         ashwa_create_token('otp', 'reset:' . $email, (int)$u['id'], 10, $code);
@@ -469,21 +515,12 @@ if ($action === 'forgot' && $method === 'POST') {
         }
         $ok = ashwa_mail($email, $rendered['subject'], $rendered['html'], $rendered['text']);
         if (!$ok) {
-            $mailFailed = true;
             error_log('[ashwa forgot] mail failed for ' . $email);
         }
         // Explicit local-dev only: ASHWA_SHOW_DEV_OTP === true AND loopback. Never on a real domain.
         if (ashwa_show_dev_otp()) {
             $devOtp = $code;
         }
-    }
-    // Don't pretend success when the mailbox never left the server — seller can fix SMTP / From.
-    if ($mailFailed && $devOtp === null) {
-        $last = function_exists('ashwa_mail_last_error') ? ashwa_mail_last_error() : null;
-        ashwa_json([
-            'error' => 'Could not send the OTP email. In seller Settings → Email / SMTP set From email to a real mailbox on your domain (Hostinger), or turn on SMTP with your email password.',
-            'mail_hint' => $last['msg'] ?? null,
-        ], 503);
     }
     $payload = ['ok' => true];
     if ($devOtp !== null) {
@@ -510,9 +547,13 @@ if ($action === 'reset' && $method === 'POST') {
         ashwa_json(['error' => 'That code is wrong or expired. Request a new OTP.'], 400);
     }
     $ut = ashwa_table('users');
-    ashwa_exec("UPDATE `{$ut}` SET password_hash=? WHERE id=? AND status='active'", [ashwa_hash_password($password), (int)$t['user_id']]);
+    $changed = ashwa_exec("UPDATE `{$ut}` SET password_hash=?, verified_login_email=?, session_ver=session_ver+1 WHERE id=? AND LOWER(email)=? AND status='active'", [ashwa_hash_password($password), $email, (int)$t['user_id'], $email]);
+    if (!$changed) {
+        ashwa_json(['error' => 'Request a new code for your current email.'], 400);
+    }
     $user = ashwa_fetch("SELECT * FROM `{$ut}` WHERE id=? LIMIT 1", [(int)$t['user_id']]);
     if ($user && ($user['role'] ?? '') === 'customer') {
+        ashwa_claim_email_orders((int)$user['id'], $email);
         ashwa_login((int)$user['id']);
     }
     ashwa_json(['ok' => true]);

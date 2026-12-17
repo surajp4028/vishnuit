@@ -1,7 +1,7 @@
 /**
  * Theme / plugin search suggestions after 3 characters.
  * Mark the input with data-mp-suggest and pass items via
- * data-mp-items='[{"label":"Roar","slug":"vega","hint":"Ashwa"}]'
+ * data-mp-items='[{"label":"Roar","slug":"roar","hint":"Ashwa"}]'
  * or window[data-mp-source] (global array name).
  */
 (function () {

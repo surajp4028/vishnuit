@@ -86,7 +86,7 @@ function ashwa_mail_order_items_html(array $order): string
         $path = trim((string)($it['image'] ?? ''));
         if ($path !== '' && !ashwa_mail_image_path($path) && !empty($it['id']) && function_exists('ashwa_fetch')) {
             $prod = ashwa_fetch('SELECT images FROM `' . ashwa_table('products') . '` WHERE id=? LIMIT 1', [(int)$it['id']]);
-            $imgs = json_decode((string)($prod['images'] ?? '[]'), true) ?: [];
+            $imgs = ashwa_image_keys($prod['images'] ?? '[]');
             $path = '';
             foreach ($imgs as $img) {
                 if (is_string($img) && ashwa_mail_image_path($img)) {
@@ -174,7 +174,7 @@ function ashwa_mail_preview_items_html(): string
     if (function_exists('ashwa_fetch')) {
         $rows = ashwa_fetch_all('SELECT id, name, price, images FROM `' . ashwa_table('products') . '` WHERE images IS NOT NULL AND images<>\'[]\' ORDER BY id ASC LIMIT 8') ?: [];
         foreach ($rows as $p) {
-            $imgs = json_decode((string)($p['images'] ?? '[]'), true) ?: [];
+            $imgs = ashwa_image_keys($p['images'] ?? '[]');
             foreach ($imgs as $one) {
                 if (is_string($one) && ashwa_mail_image_path($one)) {
                     $img = $one;
@@ -247,6 +247,11 @@ function ashwa_notify_order_placed(array $order): bool
         'extra_html' => $extra,
         'order_items_html' => ashwa_mail_order_items_html($order),
     ]);
+    $expires = time() + 7 * 86400;
+    $invoiceUrl = ashwa_url('invoice/' . rawurlencode($no) . '.pdf?' . http_build_query([
+        'expires' => $expires, 'signature' => ashwa_invoice_signature($no, $expires),
+    ]));
+    $vars['extra_html'] .= '<p><a href="' . e($invoiceUrl) . '">Download your invoice</a> (valid for seven days).</p>';
     $rendered = ashwa_mail_render('order_placed', $vars);
     if ($rendered === null) {
         return false;

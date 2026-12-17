@@ -281,7 +281,11 @@
       el.upiDeep.href = link;
       el.upiDeep.classList.remove('hidden');
     }
-    if (cfg.pay.qr || !link || typeof QRCode === 'undefined') return;
+    if (cfg.pay.qr || !link || typeof QRCode === 'undefined') {
+      // No generator (seller QR image, no VPA, or the library was blocked): don't leave the loader spinning.
+      if (el.upiQrSkel) el.upiQrSkel.classList.add('hidden');
+      return;
+    }
     if (el.upiQrSkel) el.upiQrSkel.classList.remove('hidden');
     QRCode.toDataURL(link, { width: 160, margin: 1, errorCorrectionLevel: 'M' })
       .then((url) => {

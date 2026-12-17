@@ -13,9 +13,7 @@ $label = ashwa_ui_label();
 try {
     ashwa_run_migrations();
     ashwa_pages_ensure_seeded();
-    if (function_exists('ashwa_builder_ensure_page')) {
-        ashwa_builder_ensure_page();
-    }
+    // Do not seed the old /builder test draft — that was local-only.
 } catch (Throwable) {
 }
 
@@ -536,7 +534,11 @@ endif;
   <div class="flex flex-wrap items-end justify-between gap-3">
     <div>
       <h1 class="font-display text-2xl font-extrabold tracking-tight">Pages</h1>
-      <p class="mt-1 text-sm text-muted"><?= ashwa_theme_supports('coded_front') ? 'This theme draws the shop homepage in code, so the Home page stays locked.' : 'Write pages here. The homepage and blog are chosen under Appearance → Overview → Reading.' ?></p>
+      <p class="mt-1 text-sm text-muted"><?= ((string)ashwa_option('builder_home', '') === '1' || (function_exists('ashwa_storefront_mode') && ashwa_storefront_mode() === 'builder'))
+        ? 'Home is edited in Ashwa Builder. Other pages use the text editor or Builder.'
+        : (ashwa_theme_supports('coded_front')
+          ? 'This theme draws the shop homepage in code, so the Home page stays locked until Builder home is enabled.'
+          : 'Write pages here. The homepage and blog are chosen under Appearance → Overview → Reading.') ?></p>
     </div>
     <a href="<?= e(ashwa_url('seller/pages.php?new=1')) ?>" class="<?= e($btnDark) ?>"><?= ashwa_icon('plus', 'size-4') ?> Add page</a>
   </div>
@@ -632,6 +634,9 @@ endif;
                     <?php if ($locked): ?>
                       <span class="<?= e($btnLight) ?> !px-2.5 !py-1 text-[11px] text-muted">Editor off</span>
                     <?php else: ?>
+                      <?php if ((string)($p['system_key'] ?? '') === 'home' && function_exists('ashwa_builder_edit_url')): ?>
+                        <a href="<?= e(ashwa_builder_edit_url($pid)) ?>" class="<?= e($btnDark) ?> !px-2.5 !py-1 text-[11px]">Edit with Builder</a>
+                      <?php endif; ?>
                       <a href="<?= e(ashwa_url('seller/pages.php?edit=' . $pid)) ?>" class="<?= e($btnLight) ?> !px-2.5 !py-1 text-[11px]">Edit</a>
                       <button type="submit" form="page-toggle-<?= $pid ?>" class="<?= e($btnLight) ?> !px-2.5 !py-1 text-[11px]"><?= $pub ? 'Draft' : 'Publish' ?></button>
                       <button type="submit" form="page-trash-<?= $pid ?>" class="<?= e($btnLight) ?> !px-2.5 !py-1 text-[11px] text-rose-600" onclick="return confirm('Move to Trash?')">Trash</button>

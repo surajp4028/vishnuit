@@ -100,6 +100,9 @@ function ashwa_order_items_with_images(array|string|null $itemsJsonOrList): arra
             continue;
         }
         $path = trim((string)($it['image'] ?? ''));
+        if ($path !== '' && !ashwa_image_keys([$path])) {
+            $path = ''; // snapshot was a non-picture file (e.g. a digital product's PDF)
+        }
         if ($path === '' && !empty($it['id'])) {
             $needIds[] = (int)$it['id'];
         }
@@ -113,7 +116,7 @@ function ashwa_order_items_with_images(array|string|null $itemsJsonOrList): arra
             $needIds
         );
         foreach ($rows as $r) {
-            $imgs = json_decode((string)($r['images'] ?? '[]'), true) ?: [];
+            $imgs = ashwa_image_keys($r['images'] ?? '[]');
             $first = is_array($imgs) ? ($imgs[0] ?? null) : null;
             if (is_string($first) && $first !== '') {
                 $fallback[(int)$r['id']] = $first;
@@ -127,6 +130,9 @@ function ashwa_order_items_with_images(array|string|null $itemsJsonOrList): arra
             continue;
         }
         $path = trim((string)($it['image'] ?? ''));
+        if ($path !== '' && !ashwa_image_keys([$path])) {
+            $path = ''; // snapshot was a non-picture file (e.g. a digital product's PDF)
+        }
         if ($path === '' && !empty($it['id'])) {
             $path = (string)($fallback[(int)$it['id']] ?? '');
         }

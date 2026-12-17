@@ -64,6 +64,7 @@ const NAMES: Record<WidgetType, string> = {
   icons: 'Highlights',
   howto: 'How to order',
   instagram: 'Instagram',
+  whatsapp: 'WhatsApp',
   marquee: 'Offer marquee',
   categories: 'Categories',
   look: 'Shop the look',
@@ -79,6 +80,9 @@ const NAMES: Record<WidgetType, string> = {
   social: 'Social icons',
   icon: 'Icon',
   home: 'Home page',
+  banners: 'Collection banners',
+  story: 'Brand story',
+  newsletter: 'Newsletter',
 }
 
 export function makeWidget(type: WidgetType): BuilderNode {
@@ -129,7 +133,7 @@ export function defaultContent(type: WidgetType): Record<string, unknown> {
         speed: 5,
         arrows: true,
         dots: true,
-        effect: 'fade',
+        transition: 'slide',
         slides: [
           {
             image: 'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1800&q=80',
@@ -200,9 +204,11 @@ export function defaultContent(type: WidgetType): Record<string, unknown> {
       return { source: 'storefront', items: [] }
     case 'instagram':
       return { source: 'storefront' }
+    case 'whatsapp':
+      return { source: 'storefront', heading: 'Need help choosing?', text: '' }
     case 'howto':
       return {
-        kicker: 'SIMPLE & SAFE',
+        kicker: '',
         heading: 'How to order',
         items: [
           { icon: 'bag', title: 'Pick your style', text: 'Browse the collection and add what you love to your bag.' },
@@ -246,6 +252,44 @@ export function defaultContent(type: WidgetType): Record<string, unknown> {
       return { icon: 'star', size: 32 }
     case 'home':
       return { source: 'storefront' }
+    case 'banners':
+      return {
+        kicker: '',
+        heading: '',
+        layout: 'trio',
+        height: 'tall',
+        items: [
+          { image: 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=1200&q=80', kicker: 'The festive edit', heading: 'Sarees', cta: 'Shop sarees', href: '/shop' },
+          { image: 'https://images.unsplash.com/photo-1583391733956-3750e0ff4e8b?auto=format&fit=crop&w=1200&q=80', kicker: 'Everyday ease', heading: 'Kurtas', cta: 'Shop kurtas', href: '/shop' },
+          { image: 'https://images.unsplash.com/photo-1594938298603-c8148c4dae35?auto=format&fit=crop&w=1200&q=80', kicker: 'Sharp layers', heading: 'Ready to wear', cta: 'Shop now', href: '/shop' },
+        ],
+      }
+    case 'story':
+      return {
+        image: 'https://images.unsplash.com/photo-1558171813-4c088753af8f?auto=format&fit=crop&w=1400&q=80',
+        kicker: 'OUR STORY',
+        heading: 'Made by hand, worn for years',
+        text: 'Every piece starts with a weaver or an embroiderer we know by name. Small batches, honest fabric, and finishing you can feel.',
+        cta: 'Read our story',
+        href: '/about',
+        side: 'left',
+        tone: 'cream',
+        stats: [
+          { value: '120+', label: 'Artisans' },
+          { value: '18k', label: 'Happy customers' },
+          { value: '4.8★', label: 'Average rating' },
+        ],
+      }
+    case 'newsletter':
+      return {
+        kicker: 'PRIVATE LIST',
+        heading: 'First look at every new drop',
+        text: 'Join for early access, styling notes and a welcome offer on your first order.',
+        placeholder: 'Email address',
+        button: 'Subscribe',
+        success: 'You are on the list. Watch your inbox.',
+        tone: 'dark',
+      }
     default:
       return {}
   }

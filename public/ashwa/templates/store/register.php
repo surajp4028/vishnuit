@@ -1,3 +1,3 @@
 <?php
 declare(strict_types=1);
-require ASHWA_ROOT . '/themes/vega/template-parts/register.php';
+require ashwa_theme_file('template-parts/register.php') ?? throw new RuntimeException('No installed theme provides template-parts/register.php.');

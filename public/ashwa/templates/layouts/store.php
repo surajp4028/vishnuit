@@ -1,18 +1,19 @@
 <?php
-$ashwaThemeSlug = 'vega';
-if (function_exists('ashwa_active_theme')) {
-    $ashwaTry = ashwa_active_theme();
-    if (function_exists('ashwa_theme_slug_ok') && ashwa_theme_slug_ok($ashwaTry)) {
-        $ashwaThemeSlug = $ashwaTry;
+// Header and footer come as a pair from the first theme in the chain that has both (active → parent → default).
+$header = $footer = '';
+$ashwaChain = ashwa_theme_chain();
+if (!in_array(ASHWA_DEFAULT_THEME, $ashwaChain, true)) {
+    $ashwaChain[] = ASHWA_DEFAULT_THEME;
+}
+foreach ($ashwaChain as $ashwaThemeSlug) {
+    $dir = ashwa_theme_dir($ashwaThemeSlug);
+    if (is_file($dir . '/header.php') && is_file($dir . '/footer.php')) {
+        $header = $dir . '/header.php';
+        $footer = $dir . '/footer.php';
+        break;
     }
 }
-$header = ASHWA_ROOT . '/themes/' . $ashwaThemeSlug . '/header.php';
-$footer = ASHWA_ROOT . '/themes/' . $ashwaThemeSlug . '/footer.php';
-if ($ashwaThemeSlug !== 'vega' && (!is_file($header) || !is_file($footer))) {
-    $header = ASHWA_ROOT . '/themes/vega/header.php';
-    $footer = ASHWA_ROOT . '/themes/vega/footer.php';
-}
-if (!is_file($header) || !is_file($footer)) {
+if ($header === '' || $footer === '') {
     http_response_code(500);
     echo 'Storefront theme layout is missing.';
     return;

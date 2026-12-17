@@ -32,17 +32,17 @@ export async function AshwaDownload() {
         {/* Big device composition — matches Online Store scale */}
         <div className="relative mx-auto mt-16 w-full max-w-[920px] pt-4 pb-[8%]">
           <Reveal>
-            <LaptopFrame src="/ashwa/storefront.webp" alt="Ashwa storefront" className="ml-auto w-[90%]" />
-            <PhoneFrame src="/ashwa/phone-home.webp" alt="Ashwa storefront on phone" className="absolute bottom-0 left-0 w-[30%] drop-shadow-[0_28px_40px_rgba(15,23,42,.45)] sm:left-0 sm:w-[26%]" />
+            <LaptopFrame src="/brand/ashwa-shots/storefront.webp" alt="Ashwa storefront" className="ml-auto w-[90%]" />
+            <PhoneFrame src="/brand/ashwa-shots/phone-home.webp" alt="Ashwa storefront on phone" className="absolute bottom-0 left-0 w-[30%] drop-shadow-[0_28px_40px_rgba(15,23,42,.45)] sm:left-0 sm:w-[26%]" />
           </Reveal>
         </div>
 
         {/* Three real phone views */}
         <div className="mt-20 grid items-end gap-10 sm:grid-cols-3 sm:gap-6 lg:gap-10">
           {[
-            ["/ashwa/phone-home.webp", "Home on phone", "Banners, categories, bestsellers — shoppers buy here."],
-            ["/ashwa/phone-product.webp", "Product page", "Gallery, sizes, offer and sticky Buy now."],
-            ["/ashwa/phone-seller.webp", "Seller orders", "Confirm, pack and ship from your pocket."],
+            ["/brand/ashwa-shots/phone-home.webp", "Home on phone", "Banners, categories, bestsellers — shoppers buy here."],
+            ["/brand/ashwa-shots/phone-product.webp", "Product page", "Gallery, sizes, offer and sticky Buy now."],
+            ["/brand/ashwa-shots/phone-seller.webp", "Seller orders", "Confirm, pack and ship from your pocket."],
           ].map(([src, t, d], i) => (
             <Reveal key={t} delay={i * 0.07}>
               <PhoneFrame src={src} alt={t} className={`mx-auto w-[250px] sm:w-[min(100%,280px)] ${i === 1 ? "sm:-translate-y-12" : ""}`} />
@@ -60,7 +60,7 @@ export async function AshwaDownload() {
             <p className="mt-3 text-muted">The same seller desk as Vishnu Stores — running on your hosting.</p>
             <div className="mt-8 overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-[0_40px_100px_-50px_rgba(15,23,42,.5)]">
               <div className="relative aspect-[16/10]">
-                <Image src="/ashwa/features/feature-seller-dash.webp" alt="Ashwa seller dashboard" fill sizes="(min-width:1024px) 560px, 94vw" className="object-cover object-top" />
+                <Image src="/brand/ashwa-shots/features/feature-seller-dash.webp" alt="Ashwa seller dashboard" fill sizes="(min-width:1024px) 560px, 94vw" className="object-cover object-top" />
               </div>
             </div>
           </Reveal>
@@ -70,7 +70,7 @@ export async function AshwaDownload() {
             <p className="mt-3 text-muted">Site score, update when ready, backup and rollback if anything fails.</p>
             <div className="mt-8 overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-[0_40px_100px_-50px_rgba(15,23,42,.5)]">
               <div className="relative aspect-[5/4]">
-                <Image src="/ashwa/tools-update.jpg" alt="Ashwa Tools health and updates" fill sizes="(min-width:1024px) 560px, 94vw" className="object-cover object-top" />
+                <Image src="/brand/ashwa-shots/tools-update.jpg" alt="Ashwa Tools health and updates" fill sizes="(min-width:1024px) 560px, 94vw" className="object-cover object-top" />
               </div>
             </div>
           </Reveal>

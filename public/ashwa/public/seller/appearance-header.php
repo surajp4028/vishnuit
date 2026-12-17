@@ -13,7 +13,7 @@ $label = ashwa_ui_label();
 $store = ashwa_store_settings();
 $menus = ashwa_appearance_menus();
 
-if (!ashwa_theme_supports('appearance_screens')) {
+if (!ashwa_theme_supports('appearance_header')) {
     $ashwaThemeScreen = 'header';
     require ASHWA_ROOT . '/templates/partials/theme-owned-screen.php';
 }

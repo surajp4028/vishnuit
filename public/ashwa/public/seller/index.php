@@ -7,35 +7,7 @@ $uid = (string)ashwa_option('store_uid', 'ASHWA');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'seed_demo') {
     ashwa_require_csrf();
-    @set_time_limit(180);
-    $step = ashwa_str($_POST['step'] ?? 'all', 20);
-    $ajax = str_contains((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')
-        || (($_POST['ajax'] ?? '') === '1');
-    try {
-        $r = ashwa_seed_demo(true, $step === 'all' ? 'all' : $step);
-        if ($ajax) {
-            ashwa_json([
-                'ok' => true,
-                'step' => $r['step'] ?? $step,
-                'done' => !empty($r['done']) || $step === 'all',
-                'products_added' => (int)($r['products_added'] ?? 0),
-                'products_updated' => (int)($r['products_updated'] ?? 0),
-                'categories' => (int)($r['categories'] ?? 0),
-                'attributes' => (int)($r['attributes'] ?? 0),
-                'reviews' => (int)($r['reviews'] ?? 0),
-                'banners' => (int)($r['banners'] ?? 0),
-                'message' => (string)($r['message'] ?? 'Demo catalog seeded.'),
-            ]);
-        }
-        ashwa_flash('ok', 'Demo catalog seeded (' . (int)($r['products_added'] ?? 0) . ' new, ' . (int)($r['products_updated'] ?? 0) . ' refreshed).');
-        ashwa_redirect(ashwa_url('seller/'));
-    } catch (Throwable $e) {
-        if ($ajax) {
-            ashwa_json(['ok' => false, 'error' => $e->getMessage(), 'step' => $step], 422);
-        }
-        ashwa_flash('err', $e->getMessage());
-        ashwa_redirect(ashwa_url('seller/'));
-    }
+    ashwa_redirect(ashwa_url('seller/appearance-theme-library.php?open_demo=1'));
 }
 
 $orders = ashwa_fetch_all('SELECT * FROM `' . ashwa_table('orders') . '` ORDER BY id DESC LIMIT 300');
@@ -75,7 +47,7 @@ try {
         }
         $st = (int)$p['stock'];
         if ($st <= $thr) {
-            $imgs = json_decode($p['images'] ?? '[]', true) ?: [];
+            $imgs = ashwa_image_keys($p['images'] ?? '[]');
             $lowStock[] = [
                 'id' => (int)$p['id'],
                 'name' => (string)$p['name'],
@@ -396,52 +368,9 @@ ob_start();
   <div class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-gradient-to-br from-[#eff6ff] to-card p-5" data-demo-seed data-has-content="<?= $productsN > 0 ? '1' : '0' ?>" data-csrf="<?= e(ashwa_csrf_token()) ?>" data-endpoint="<?= e(ashwa_url('seller/')) ?>">
     <div>
       <p class="font-display text-[1.05rem] font-extrabold"><?= $productsN === 0 ? 'Start with a demo catalog' : 'Refresh demo catalog' ?></p>
-      <p class="mt-1 text-sm text-muted"><?= $productsN === 0
-        ? 'One click adds categories, attributes, fashion products, banners and reviews — all linked so the store is easy to explore.'
-        : 'Re-seed replaces demo catalog data (products, categories, attributes, banners, reviews). Your own edits on those items will be overwritten.' ?></p>
+      <p class="mt-1 text-sm text-muted">Review the Roar homepage and catalog import in the theme library.</p>
     </div>
-    <button type="button" data-seed-start class="inline-flex items-center gap-2 rounded-pill bg-accent px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-accent/25"><?= ashwa_icon('sparkles', 'size-4') ?> <?= $productsN === 0 ? 'Seed demo products' : 'Re-seed demo' ?></button>
-  </div>
-</div>
-
-<div class="tl-modal" data-seed-warn hidden>
-  <div class="tl-modal-card" role="dialog" aria-modal="true" aria-labelledby="demo-seed-warn-title">
-    <div class="mb-4 grid size-12 place-items-center rounded-full bg-amber-500/15 text-amber-700"><?= ashwa_icon('alert-triangle', 'size-6') ?></div>
-    <p class="text-[10px] font-bold tracking-[0.18em] text-amber-700/80 uppercase">Warning</p>
-    <h2 id="demo-seed-warn-title" class="mt-1 font-display text-2xl font-extrabold tracking-tight">Your content will be replaced</h2>
-    <p class="mt-3 text-sm leading-relaxed text-muted">Re-seeding the demo catalog will <span class="font-semibold text-foreground">overwrite / delete</span> existing demo-linked data on this store:</p>
-    <ul class="mt-3 space-y-1.5 text-sm text-muted">
-      <li class="flex gap-2"><span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-amber-500"></span><span>Products, variants, related links &amp; demo photos</span></li>
-      <li class="flex gap-2"><span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-amber-500"></span><span>Categories &amp; attribute library</span></li>
-      <li class="flex gap-2"><span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-amber-500"></span><span>Home banners, storefront copy, testimonials</span></li>
-      <li class="flex gap-2"><span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-amber-500"></span><span>Demo product reviews (and matching guest reviews)</span></li>
-    </ul>
-    <p class="mt-3 rounded-2xl bg-amber-500/10 px-4 py-3 text-sm text-amber-900">Whatever you customized on these items will be lost. Orders &amp; customers stay.</p>
-    <div class="mt-5 grid gap-2 sm:grid-cols-2">
-      <button type="button" data-seed-warn-cancel class="rounded-full border border-border px-5 py-2.5 text-sm font-semibold hover:bg-foreground/[.03]">Cancel</button>
-      <button type="button" data-seed-warn-confirm class="rounded-full bg-red-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-red-700">Replace &amp; continue</button>
-    </div>
-  </div>
-</div>
-
-<div class="tl-modal" data-seed-modal hidden>
-  <div class="tl-modal-card" role="dialog" aria-modal="true" aria-labelledby="demo-seed-title">
-    <div class="tl-orb" data-seed-orb><span></span><span></span><span></span></div>
-    <p class="text-[10px] font-bold tracking-[0.18em] text-muted uppercase" data-seed-kicker>Importing demo content</p>
-    <h2 id="demo-seed-title" class="mt-1 font-display text-2xl font-extrabold tracking-tight" data-seed-title>Building your catalog</h2>
-    <div class="tl-bar mt-5"><span data-seed-bar></span></div>
-    <ol class="tl-steps mt-5" data-seed-steps>
-      <li data-step="categories"><span class="tl-step-ico"><i class="tl-spin"></i><?= ashwa_icon('check', 'size-3.5') ?></span><div><p class="text-sm font-semibold">Categories &amp; attributes</p><p class="text-xs text-muted">Ethnic wear tree + Size, Colour, Fabric library</p></div></li>
-      <li data-step="media"><span class="tl-step-ico"><i class="tl-spin"></i><?= ashwa_icon('check', 'size-3.5') ?></span><div><p class="text-sm font-semibold">Fashion photos</p><p class="text-xs text-muted">Downloading product &amp; banner images</p></div></li>
-      <li data-step="products"><span class="tl-step-ico"><i class="tl-spin"></i><?= ashwa_icon('check', 'size-3.5') ?></span><div><p class="text-sm font-semibold">Products &amp; variants</p><p class="text-xs text-muted">Linked products with options and related picks</p></div></li>
-      <li data-step="storefront"><span class="tl-step-ico"><i class="tl-spin"></i><?= ashwa_icon('check', 'size-3.5') ?></span><div><p class="text-sm font-semibold">Banners &amp; storefront</p><p class="text-xs text-muted">Home banners, highlights, contact, coupon</p></div></li>
-      <li data-step="reviews"><span class="tl-step-ico"><i class="tl-spin"></i><?= ashwa_icon('check', 'size-3.5') ?></span><div><p class="text-sm font-semibold">Reviews</p><p class="text-xs text-muted">Approved product reviews for every style</p></div></li>
-    </ol>
-    <p class="mt-4 hidden rounded-2xl px-4 py-3 text-sm" data-seed-msg></p>
-    <div class="mt-5 hidden" data-seed-actions>
-      <a href="<?= e(ashwa_url()) ?>" target="_blank" rel="noopener" class="mb-2 inline-flex w-full items-center justify-center rounded-full border border-border px-5 py-2.5 text-sm font-semibold">Open storefront</a>
-      <button type="button" data-seed-close class="w-full rounded-full bg-foreground px-5 py-2.5 text-sm font-bold text-background">Done</button>
-    </div>
+    <a href="<?= e(ashwa_url('seller/appearance-theme-library.php?open_demo=1')) ?>" class="inline-flex items-center gap-2 rounded-pill bg-accent px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-accent/25"><?= ashwa_icon('sparkles', 'size-4') ?> <?= $productsN === 0 ? 'Seed demo products' : 'Re-seed demo' ?></a>
   </div>
 </div>
 
@@ -473,144 +402,6 @@ ob_start();
     });
   });
 
-  var root = document.querySelector('[data-demo-seed]');
-  if (!root) return;
-  var csrf = root.getAttribute('data-csrf') || '';
-  var endpoint = root.getAttribute('data-endpoint') || '';
-  var hasContent = root.getAttribute('data-has-content') === '1';
-  var warn = document.querySelector('[data-seed-warn]');
-  var modal = document.querySelector('[data-seed-modal]');
-  var orb = modal && modal.querySelector('[data-seed-orb]');
-  var bar = modal && modal.querySelector('[data-seed-bar]');
-  var msg = modal && modal.querySelector('[data-seed-msg]');
-  var actions = modal && modal.querySelector('[data-seed-actions]');
-  var titleEl = modal && modal.querySelector('[data-seed-title]');
-  var kicker = modal && modal.querySelector('[data-seed-kicker]');
-  var steps = ['categories','media','products','storefront','pages','blog','reviews','home'];
-  var labels = {
-    categories: 'Sorting categories…',
-    media: 'Importing fashion photos…',
-    products: 'Adding products & variants…',
-    storefront: 'Setting banners & storefront…',
-    reviews: 'Publishing reviews…'
-  };
-
-  function closeWarn(){
-    if (!warn) return;
-    warn.hidden = true;
-    if (!modal || modal.hidden) document.body.style.overflow = '';
-  }
-  function openWarn(){
-    if (!warn) return;
-    warn.hidden = false;
-    document.body.style.overflow = 'hidden';
-  }
-
-  function setStep(id, state){
-    if (!modal) return;
-    var li = modal.querySelector('[data-step="'+id+'"]');
-    if (!li) return;
-    li.classList.remove('is-active','is-done','is-fail');
-    if (state) li.classList.add('is-'+state);
-  }
-  function setProgress(i){
-    if (bar) bar.style.width = Math.round((i / steps.length) * 100) + '%';
-  }
-  function showMsg(text, ok){
-    if (!msg) return;
-    msg.textContent = text || '';
-    msg.classList.remove('hidden','bg-emerald-500/10','text-emerald-700','bg-red-500/10','text-red-600');
-    if (!text) { msg.classList.add('hidden'); return; }
-    msg.classList.add(ok ? 'bg-emerald-500/10' : 'bg-red-500/10', ok ? 'text-emerald-700' : 'text-red-600');
-  }
-
-  async function runSeed(){
-    if (!modal) return;
-    modal.hidden = false;
-    document.body.style.overflow = 'hidden';
-    if (orb) orb.classList.remove('is-done','is-fail');
-    if (actions) actions.classList.add('hidden');
-    showMsg('');
-    if (kicker) kicker.textContent = 'Importing demo content';
-    if (titleEl) titleEl.textContent = 'Building your catalog';
-    steps.forEach(function(s){ setStep(s, null); });
-    setProgress(0);
-
-    var totals = { products_added: 0, products_updated: 0, reviews: 0 };
-    try {
-      for (var i = 0; i < steps.length; i++) {
-        var step = steps[i];
-        setStep(step, 'active');
-        if (titleEl) titleEl.textContent = labels[step] || 'Working…';
-        var body = new URLSearchParams();
-        body.set('action', 'seed_demo');
-        body.set('step', step);
-        body.set('ajax', '1');
-        body.set('_csrf', csrf);
-        var res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: body.toString(),
-          credentials: 'same-origin'
-        });
-        var data = await res.json().catch(function(){ return {}; });
-        if (!res.ok || !data.ok) {
-          setStep(step, 'fail');
-          if (orb) orb.classList.add('is-fail');
-          showMsg(data.error || 'Import failed on “'+step+'”.', false);
-          if (actions) actions.classList.remove('hidden');
-          return;
-        }
-        totals.products_added += Number(data.products_added || 0);
-        totals.products_updated += Number(data.products_updated || 0);
-        totals.reviews += Number(data.reviews || 0);
-        setStep(step, 'done');
-        setProgress(i + 1);
-      }
-      if (orb) orb.classList.add('is-done');
-      if (kicker) kicker.textContent = 'Demo ready';
-      if (titleEl) titleEl.textContent = 'Catalog imported';
-      setProgress(steps.length);
-      showMsg(
-        'Added ' + totals.products_added + ' products, refreshed ' + totals.products_updated +
-        (totals.reviews ? ', ' + totals.reviews + ' reviews' : '') + '.',
-        true
-      );
-      if (actions) actions.classList.remove('hidden');
-    } catch (e) {
-      if (orb) orb.classList.add('is-fail');
-      showMsg((e && e.message) || 'Network error while importing.', false);
-      if (actions) actions.classList.remove('hidden');
-    }
-  }
-
-  var startBtn = root.querySelector('[data-seed-start]');
-  function beginSeed(){
-    if (!startBtn || startBtn.disabled) return;
-    startBtn.disabled = true;
-    runSeed().finally(function(){ startBtn.disabled = false; });
-  }
-  startBtn && startBtn.addEventListener('click', function(){
-    if (startBtn.disabled) return;
-    if (hasContent) {
-      openWarn();
-      return;
-    }
-    beginSeed();
-  });
-  warn && warn.querySelector('[data-seed-warn-cancel]') && warn.querySelector('[data-seed-warn-cancel]').addEventListener('click', closeWarn);
-  warn && warn.querySelector('[data-seed-warn-confirm]') && warn.querySelector('[data-seed-warn-confirm]').addEventListener('click', function(){
-    closeWarn();
-    beginSeed();
-  });
-  warn && warn.addEventListener('click', function(e){
-    if (e.target === warn) closeWarn();
-  });
-  modal && modal.querySelector('[data-seed-close]') && modal.querySelector('[data-seed-close]').addEventListener('click', function(){
-    modal.hidden = true;
-    document.body.style.overflow = '';
-    location.reload();
-  });
 })();
 </script>
 <?php

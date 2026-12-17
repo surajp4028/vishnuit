@@ -34,17 +34,23 @@ export function money(n: number): string {
   return rupee(n)
 }
 
-export function filterProducts(content: Record<string, unknown>): Product[] {
+export function filterProducts(content: Record<string, unknown>, catalog?: Product[] | null, allowSample = false): Product[] {
   const source = String(content.source || 'all')
   const category = String(content.category || '')
   const ids = Array.isArray(content.productIds) ? content.productIds.map(String) : []
-  let list = [...PRODUCTS]
-  if (source === 'category') list = list.filter((item) => item.category === category)
+  const live = catalog && catalog.length > 0 ? catalog : []
+  const pool = live.length ? live : (allowSample ? PRODUCTS : [])
+  let list = [...pool]
+  if (source === 'category') {
+    const want = category.trim().toLowerCase()
+    list = list.filter((item) => item.category.trim().toLowerCase() === want)
+  }
   if (source === 'manual') list = list.filter((item) => ids.includes(item.id))
+  if (source === 'featured') list = list.filter((item) => !!item.featured)
   const sort = String(content.sort || 'newest')
   if (sort === 'price-asc') list.sort((a, b) => a.price - b.price)
   if (sort === 'price-desc') list.sort((a, b) => b.price - a.price)
-  if (sort === 'best' || sort === 'featured') list.sort((a, b) => b.rating - a.rating)
+  if (sort === 'best' || sort === 'featured') list.sort((a, b) => (Number(b.featured) - Number(a.featured)) || b.rating - a.rating)
   if (sort === 'newest') list.sort((a, b) => b.created - a.created)
   const limit = Number(content.limit || 0)
   if (limit > 0) list = list.slice(0, limit)

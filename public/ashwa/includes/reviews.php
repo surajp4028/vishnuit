@@ -281,25 +281,10 @@ function ashwa_count_pending_reviews(): int
 function ashwa_find_delivered_order_for_product(int $productId, ?int $userId, ?string $phone = null, ?string $email = null): ?int
 {
     $ot = ashwa_table('orders');
-    $orders = [];
-    if ($userId) {
-        if ($phone) {
-            $orders = ashwa_fetch_all(
-                "SELECT id, items FROM `{$ot}` WHERE status IN ('delivered','returned') AND (customer_id=? OR phone=? OR email=?) ORDER BY id DESC LIMIT 40",
-                [$userId, $phone, (string)$email]
-            );
-        } else {
-            $orders = ashwa_fetch_all(
-                "SELECT id, items FROM `{$ot}` WHERE status IN ('delivered','returned') AND (customer_id=? OR email=?) ORDER BY id DESC LIMIT 40",
-                [$userId, (string)$email]
-            );
-        }
-    } elseif ($email) {
-        $orders = ashwa_fetch_all(
-            "SELECT id, items FROM `{$ot}` WHERE status IN ('delivered','returned') AND LOWER(email)=? ORDER BY id DESC LIMIT 40",
-            [strtolower($email)]
-        );
-    }
+    $orders = $userId ? ashwa_fetch_all(
+        "SELECT id, items FROM `{$ot}` WHERE status IN ('delivered','returned') AND customer_id=? AND owner_verified=1 ORDER BY id DESC LIMIT 40",
+        [$userId]
+    ) : [];
     foreach ($orders as $o) {
         $items = json_decode($o['items'] ?? '[]', true) ?: [];
         foreach ($items as $i) {

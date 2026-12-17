@@ -42,16 +42,19 @@ function ashwa_theme_metadata(string $slug): ?array
 /** Theme features declared in theme.json "supports". Missing means the theme does not have it. */
 function ashwa_theme_supports(string $feature, ?string $slug = null): bool
 {
-    $slug = $slug ?? (function_exists('ashwa_active_theme') ? ashwa_active_theme() : 'vega');
+    $slug = $slug ?? (function_exists('ashwa_active_theme') ? ashwa_active_theme() : ASHWA_DEFAULT_THEME);
     $meta = ashwa_theme_metadata($slug);
     $supports = is_array($meta) ? ($meta['supports'] ?? []) : [];
     if (!is_array($supports)) {
         return false;
     }
-    if (array_is_list($supports)) {
-        return in_array($feature, $supports, true);
+    $has = static fn(string $f): bool => array_is_list($supports) ? in_array($f, $supports, true) : !empty($supports[$f]);
+    // "appearance_screens" is the old all-in-one switch for the core Header, Footer and General screens.
+    // Themes can now opt into each one: appearance_header, appearance_footer, appearance_general.
+    if (in_array($feature, ['appearance_header', 'appearance_footer', 'appearance_general'], true) && $has('appearance_screens')) {
+        return true;
     }
-    return !empty($supports[$feature]);
+    return $has($feature);
 }
 
 /** @return list<array<string,mixed>> */
@@ -86,7 +89,7 @@ function ashwa_theme_screenshot_url(array $theme): string
     if ($slug !== '' && ashwa_theme_slug_ok($slug) && is_file($public)) {
         return ashwa_url('themes/' . $slug . '/' . $file) . '?v=' . filemtime($public);
     }
-    return $slug === 'vega' ? ashwa_asset('img/roar-mark.png') : ashwa_asset('img/ashwa-mark.png');
+    return $slug === ASHWA_DEFAULT_THEME ? ashwa_asset('img/roar-mark.png') : ashwa_asset('img/ashwa-mark.png');
 }
 
 /** Square company/theme icon for cards and directory chips. */
@@ -101,22 +104,82 @@ function ashwa_theme_icon_url(array $theme): string
     if ($slug !== '' && ashwa_theme_slug_ok($slug) && is_file($public)) {
         return ashwa_url('themes/' . $slug . '/' . $file) . '?v=' . filemtime($public);
     }
-    if ($slug === 'vega') {
+    if ($slug === ASHWA_DEFAULT_THEME) {
         return ashwa_asset('img/roar-mark.png');
     }
     return ashwa_theme_screenshot_url($theme);
 }
 
+function ashwa_theme_preview_cookie(): string
+{
+    return 'ashwa_preview_theme';
+}
+
+/** Seller-only unpublished-theme preview with live catalog. */
+function ashwa_theme_preview_slug(): ?string
+{
+    $user = function_exists('ashwa_current_user') ? ashwa_current_user() : null;
+    if (!$user || !in_array((string)($user['role'] ?? ''), ['admin', 'seller'], true)) {
+        return null;
+    }
+    $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
+    if (str_contains($script, '/seller/')) {
+        return null;
+    }
+    $slug = strtolower(ashwa_str((string)($_COOKIE[ashwa_theme_preview_cookie()] ?? ''), 40));
+    if ($slug === '' || !ashwa_theme_slug_ok($slug) || !ashwa_theme_metadata($slug)) {
+        return null;
+    }
+    return $slug;
+}
+
+function ashwa_theme_preview_capture(): void
+{
+    if (!isset($_GET['preview_theme'])) {
+        return;
+    }
+    $user = function_exists('ashwa_current_user') ? ashwa_current_user() : null;
+    if (!$user || !in_array((string)($user['role'] ?? ''), ['admin', 'seller'], true)) {
+        return;
+    }
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+    $name = ashwa_theme_preview_cookie();
+    $slug = strtolower(ashwa_str((string)$_GET['preview_theme'], 40));
+    if ($slug === '' || $slug === '0' || $slug === 'off') {
+        setcookie($name, '', [
+            'expires' => time() - 3600, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax',
+        ]);
+        unset($_COOKIE[$name]);
+    } elseif (ashwa_theme_slug_ok($slug) && ashwa_theme_metadata($slug)) {
+        setcookie($name, $slug, [
+            'expires' => time() + 7200, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax',
+        ]);
+        $_COOKIE[$name] = $slug;
+    }
+    $qs = $_GET;
+    unset($qs['preview_theme']);
+    $dest = ashwa_url(ashwa_request_path());
+    if ($qs) {
+        $dest .= (str_contains($dest, '?') ? '&' : '?') . http_build_query($qs);
+    }
+    ashwa_redirect($dest);
+}
+
 function ashwa_active_theme(): string
 {
-    $slug = 'vega';
+    $preview = ashwa_theme_preview_slug();
+    if ($preview !== null) {
+        return $preview;
+    }
+    $slug = ASHWA_DEFAULT_THEME;
     try {
-        $stored = (string)ashwa_option('active_theme', 'vega');
+        $stored = (string)ashwa_option('active_theme', ASHWA_DEFAULT_THEME);
         if ($stored !== '' && ashwa_theme_metadata($stored)) {
             $slug = $stored;
         }
     } catch (Throwable) {
-        $slug = 'vega';
+        $slug = ASHWA_DEFAULT_THEME;
     }
     return $slug;
 }
@@ -126,21 +189,26 @@ function ashwa_theme_boot(): void
     if (!function_exists('ashwa_is_installed') || !ashwa_is_installed()) {
         return;
     }
-    if (!ashwa_theme_metadata('vega')) {
+    if (!ashwa_theme_metadata(ASHWA_DEFAULT_THEME)) {
         return;
     }
     try {
         $current = (string)ashwa_option('active_theme', '');
         if ($current === '' || !ashwa_theme_metadata($current)) {
-            ashwa_option_set('active_theme', 'vega');
+            ashwa_option_set('active_theme', ASHWA_DEFAULT_THEME);
         }
     } catch (Throwable) {
         // Options table is not ready during install.
     }
     $slug = ashwa_active_theme();
-    $functions = ashwa_theme_dir($slug) . '/functions.php';
-    if (is_file($functions)) {
-        require_once $functions;
+    ashwa_add_action('ashwa_enqueue_scripts', 'ashwa_theme_settings_print_css');
+    // Child theme first, then its parent (WordPress order), so a child can define a function before the parent's
+    // function_exists() guard.
+    foreach (ashwa_theme_chain($slug) as $theme) {
+        $functions = ashwa_theme_dir($theme) . '/functions.php';
+        if (is_file($functions)) {
+            require_once $functions;
+        }
     }
     ashwa_do_action('ashwa_after_setup_theme', $slug);
 }
@@ -152,8 +220,10 @@ function ashwa_theme_boot(): void
  */
 function ashwa_theme_candidates(string $view): array
 {
+    // Commerce views never fall back to page.php / single.php / index.php: those expect a CMS row or a post
+    // and break cart, checkout and account. Without a theme file the core template in templates/store runs.
     $map = [
-        'store/home' => ['front-page.php', 'page.php', 'index.php'],
+        'store/home' => ['front-page.php'],
         // No theme file on purpose → falls through to templates/store/home-welcome.php
         'store/home-welcome' => ['home-welcome.php'],
         'store/cms-page' => ['page.php', 'index.php'],
@@ -161,27 +231,77 @@ function ashwa_theme_candidates(string $view): array
         'store/news' => ['home.php', 'archive.php', 'index.php'],
         'store/news-post' => ['single.php', 'index.php'],
         'store/404' => ['404.php', 'index.php'],
-        'store/shop' => ['archive-product.php', 'archive.php', 'index.php'],
-        'store/product' => ['single-product.php', 'single.php', 'index.php'],
-        'store/cart' => ['template-parts/cart.php', 'page.php', 'index.php'],
-        'store/about' => ['template-parts/about.php', 'page.php', 'index.php'],
-        'store/contact' => ['template-parts/contact.php', 'page.php', 'index.php'],
-        'store/account' => ['template-parts/account.php', 'page.php', 'index.php'],
-        'store/login' => ['template-parts/login.php', 'index.php'],
-        'store/register' => ['template-parts/register.php', 'index.php'],
-        'store/forgot-password' => ['template-parts/forgot-password.php', 'index.php'],
-        'store/order-done' => ['template-parts/order-done.php', 'page.php', 'index.php'],
-        'store/track' => ['template-parts/track.php', 'page.php', 'index.php'],
+        'store/shop' => ['archive-product.php'],
+        'store/product' => ['single-product.php'],
+        'store/cart' => ['template-parts/cart.php'],
+        'store/about' => ['template-parts/about.php'],
+        'store/contact' => ['template-parts/contact.php'],
+        'store/account' => ['template-parts/account.php'],
+        'store/login' => ['template-parts/login.php'],
+        'store/register' => ['template-parts/register.php'],
+        'store/forgot-password' => ['template-parts/forgot-password.php'],
+        'store/order-done' => ['template-parts/order-done.php'],
+        'store/track' => ['template-parts/track.php'],
     ];
     return $map[$view] ?? ['index.php'];
 }
 
+/**
+ * Active theme, then the parent named in its theme.json "parent" (one level, like WordPress child themes).
+ *
+ * @return list<string>
+ */
+function ashwa_theme_chain(?string $slug = null): array
+{
+    $slug = $slug ?? ashwa_active_theme();
+    $chain = ashwa_theme_metadata($slug) ? [$slug] : [];
+    $parent = ashwa_theme_parent($slug);
+    if ($parent !== null) {
+        $chain[] = $parent;
+    }
+    return $chain;
+}
+
+function ashwa_theme_parent(string $slug): ?string
+{
+    $meta = ashwa_theme_metadata($slug);
+    $parent = is_array($meta) ? strtolower((string)($meta['parent'] ?? '')) : '';
+    if ($parent === '' || $parent === $slug || !ashwa_theme_slug_ok($parent) || !ashwa_theme_metadata($parent)) {
+        return null;
+    }
+    return $parent;
+}
+
+/**
+ * Absolute path of a theme file (header.php, template-parts/product-card.php, …): active theme, its parent,
+ * then the default theme. Null when none has it.
+ */
+function ashwa_theme_file(string $rel): ?string
+{
+    $rel = ltrim(str_replace('\\', '/', $rel), '/');
+    if ($rel === '' || str_contains($rel, '..') || str_contains($rel, "\0")) {
+        return null;
+    }
+    $chain = ashwa_theme_chain();
+    if (!in_array(ASHWA_DEFAULT_THEME, $chain, true)) {
+        $chain[] = ASHWA_DEFAULT_THEME;
+    }
+    foreach ($chain as $theme) {
+        $path = ashwa_theme_dir($theme) . '/' . $rel;
+        if (is_file($path)) {
+            return $path;
+        }
+    }
+    return null;
+}
+
 function ashwa_locate_template(string $view): string
 {
-    $root = ashwa_theme_dir(ashwa_active_theme());
-    if (is_dir($root)) {
-        foreach (ashwa_theme_candidates($view) as $rel) {
-            $path = $root . '/' . $rel;
+    $candidates = ashwa_theme_candidates($view);
+    // Each candidate in the child, then the parent; the first match wins (WordPress locate_template order).
+    foreach ($candidates as $rel) {
+        foreach (ashwa_theme_chain() as $theme) {
+            $path = ashwa_theme_dir($theme) . '/' . $rel;
             if (is_file($path)) {
                 return $path;
             }
@@ -201,8 +321,13 @@ function ashwa_theme_delete(string $slug): array
         return ['ok' => false, 'error' => 'That theme is not installed.'];
     }
     $installed = ashwa_installed_themes();
-    if ($slug === 'vega') {
-        return ['ok' => false, 'error' => 'Roar is the built-in theme and cannot be deleted.'];
+    if ($slug === ASHWA_DEFAULT_THEME) {
+        return ['ok' => false, 'error' => 'The built-in default theme cannot be deleted.'];
+    }
+    foreach ($installed as $other) {
+        if (ashwa_theme_parent((string)$other['slug']) === $slug) {
+            return ['ok' => false, 'error' => 'Another installed theme uses this one as its parent. Delete that child theme first.'];
+        }
     }
     if (count($installed) <= 1) {
         return ['ok' => false, 'error' => 'The only installed theme cannot be deleted.'];
@@ -245,12 +370,18 @@ function ashwa_theme_activate(string $slug): array
         return ['ok' => false, 'error' => 'This theme needs a header.php and a footer.php.'];
     }
     ashwa_option_set('active_theme', $slug);
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+    setcookie(ashwa_theme_preview_cookie(), '', [
+        'expires' => time() - 3600, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax',
+    ]);
+    unset($_COOKIE[ashwa_theme_preview_cookie()]);
     return ['ok' => true];
 }
 
 function ashwa_theme_force_remove(string $slug): void
 {
-    if (!ashwa_theme_slug_ok($slug) || $slug === 'vega' || $slug === ashwa_active_theme()) {
+    if (!ashwa_theme_slug_ok($slug) || $slug === ASHWA_DEFAULT_THEME || $slug === ashwa_active_theme()) {
         return;
     }
     if (ashwa_theme_metadata($slug)) {
@@ -315,7 +446,7 @@ function ashwa_theme_mods(?string $slug = null): array
 /** @param array<string,mixed> $mods */
 function ashwa_theme_mods_save(string $slug, array $mods): void
 {
-    if (!ashwa_theme_slug_ok($slug) || $slug === 'vega') {
+    if (!ashwa_theme_slug_ok($slug)) {
         return;
     }
     ashwa_option_set('theme_mods_' . $slug, $mods);
@@ -371,7 +502,7 @@ function ashwa_theme_install_upload(array $file): array
 }
 
 /** @return array{ok:bool,error?:string,slug?:string} */
-function ashwa_theme_install_zip(string $tmp, int $size = 0): array
+function ashwa_theme_install_zip(string $tmp, int $size = 0, ?array $catalog = null): array
 {
     if ($size < 1 && is_file($tmp)) {
         $size = (int)filesize($tmp);
@@ -385,6 +516,10 @@ function ashwa_theme_install_zip(string $tmp, int $size = 0): array
     $zip = new ZipArchive();
     if ($zip->open($tmp) !== true) {
         return ['ok' => false, 'error' => 'That zip could not be opened.'];
+    }
+    if (!ashwa_archive_ok($zip, 400, 64 << 20, 12 << 20)) {
+        $zip->close();
+        return ['ok' => false, 'error' => 'Unsafe or oversized theme archive.'];
     }
     $styleName = '';
     $styleMeta = null;
@@ -440,79 +575,133 @@ function ashwa_theme_install_zip(string $tmp, int $size = 0): array
     $meta['author'] = ashwa_str((string)($meta['author'] ?? ($styleMeta['Author'] ?? '')), 160);
     $meta['description'] = ashwa_str((string)($meta['description'] ?? ($styleMeta['Description'] ?? '')), 400);
     $meta['screenshot'] = 'screenshot.png';
-    if ($slug === 'vega') {
+    if ($slug === ASHWA_DEFAULT_THEME || $slug === 'vega') {
         $zip->close();
-        return ['ok' => false, 'error' => 'The built-in Roar theme cannot be replaced by an upload.'];
+        return ['ok' => false, 'error' => 'The built-in default theme cannot be replaced by an upload.'];
     }
     if ($slug === ashwa_active_theme()) {
         $zip->close();
         return ['ok' => false, 'error' => 'Deactivate this theme before uploading a new copy.'];
     }
     $dest = ashwa_theme_dir($slug);
-    if (is_dir($dest)) {
-        $removed = ashwa_theme_delete($slug);
-        if (empty($removed['ok'])) {
-            $zip->close();
-            return ['ok' => false, 'error' => (string)($removed['error'] ?? 'Could not replace the installed theme.')];
-        }
-    }
-    if (!@mkdir($dest, 0755, true) && !is_dir($dest)) {
+    if (!ashwa_package_allowed('theme', $slug, $meta['version'], $tmp, $catalog)) {
         $zip->close();
-        return ['ok' => false, 'error' => 'Could not create the theme folder.'];
+        return ['ok' => false, 'error' => ashwa_package_trust_error('theme', $slug, $meta['version'], $tmp, $catalog)];
     }
-    $allowed = ['php', 'css', 'js', 'json', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'txt', 'woff', 'woff2'];
-    $written = 0;
-    for ($i = 0; $i < $zip->numFiles; $i++) {
-        $name = str_replace('\\', '/', (string)$zip->getNameIndex($i));
-        if (str_ends_with($name, '/')) {
-            continue;
+    $stage = null;
+    $previous = null;
+    try {
+        $stage = ashwa_stage_package($zip, $prefix, $need);
+        if (file_put_contents($stage . '/theme.json', json_encode($meta, JSON_THROW_ON_ERROR)) === false) {
+            throw new RuntimeException('Could not stage theme metadata.');
         }
-        $rel = $rootInZip !== '' && str_starts_with($name, $rootInZip . '/')
-            ? substr($name, strlen($rootInZip) + 1)
-            : ($rootInZip === '' ? $name : '');
-        if ($rel === '' || str_contains($rel, '..')) {
-            continue;
+        if (is_dir($dest)) {
+            $previous = $stage . '-previous';
+            if (!rename($dest, $previous)) throw new RuntimeException('Could not preserve previous theme.');
         }
-        $ext = strtolower(pathinfo($rel, PATHINFO_EXTENSION));
-        if (!in_array($ext, $allowed, true)) {
-            continue;
+        if (!rename($stage, $dest)) {
+            if ($previous !== null && !rename($previous, $dest)) throw new RuntimeException('Theme recovery required in storage.');
+            throw new RuntimeException('Could not install theme.');
         }
-        $target = $dest . '/' . $rel;
-        $parent = dirname($target);
-        if (!is_dir($parent) && !@mkdir($parent, 0755, true) && !is_dir($parent)) {
-            continue;
-        }
-        $bytes = $zip->getFromIndex($i);
-        if (!is_string($bytes)) {
-            continue;
-        }
-        if (file_put_contents($target, $bytes) !== false) {
-            $written++;
-        }
-        if ($written > 400) {
-            break;
-        }
+        if ($previous !== null) ashwa_rrmdir($previous);
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => $e->getMessage()];
+    } finally {
+        $zip->close();
+        if ($stage !== null && is_dir($stage)) ashwa_rrmdir($stage);
     }
-    $zip->close();
-    file_put_contents($dest . '/theme.json', json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
-    $real = realpath($dest);
-    $themes = realpath(ashwa_themes_dir());
-    if ($written < 1 || $real === false || $themes === false || !str_starts_with($real, $themes . DIRECTORY_SEPARATOR) || !is_file($dest . '/theme.json') || !ashwa_theme_metadata($slug)) {
-        ashwa_theme_force_remove($slug);
-        return ['ok' => false, 'error' => 'The zip did not contain a usable theme.'];
-    }
-    if (!is_file($dest . '/header.php') || !is_file($dest . '/footer.php')) {
-        ashwa_theme_force_remove($slug);
-        return ['ok' => false, 'error' => 'A theme zip needs header.php and footer.php.'];
-    }
-    $shot = basename((string)(ashwa_theme_metadata($slug)['screenshot'] ?? 'screenshot.png'));
-    $shotFile = $dest . '/' . $shot;
-    if (is_file($shotFile)) {
-        $pub = ASHWA_ROOT . '/public/themes/' . $slug;
-        if (!is_dir($pub)) {
-            @mkdir($pub, 0755, true);
-        }
-        @copy($shotFile, $pub . '/' . $shot);
-    }
+    ashwa_theme_publish_assets($slug);
     return ['ok' => true, 'slug' => $slug];
+}
+
+/** File types a theme may serve from public/themes/<slug>/. PHP and anything executable never leaves themes/. */
+const ASHWA_THEME_PUBLIC_EXT = ['css', 'js', 'mjs', 'map', 'png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'svg', 'ico', 'woff', 'woff2', 'ttf', 'otf', 'mp4', 'webm', 'json'];
+
+/**
+ * Copy a theme's screenshot, icon and assets/ folder to public/themes/<slug>/ so the web server can serve them.
+ * Runs on install and lazily from ashwa_theme_asset_url(). Returns how many files were copied.
+ */
+function ashwa_theme_publish_assets(string $slug): int
+{
+    if (!ashwa_theme_slug_ok($slug)) {
+        return 0;
+    }
+    $src = ashwa_theme_dir($slug);
+    $root = realpath($src);
+    if ($root === false || !is_dir($root)) {
+        return 0;
+    }
+    $pub = ASHWA_ROOT . '/public/themes/' . $slug;
+    if (!is_dir($pub) && !@mkdir($pub, 0755, true)) {
+        return 0;
+    }
+    $meta = ashwa_theme_metadata($slug) ?? [];
+    $copied = 0;
+    foreach ([(string)($meta['screenshot'] ?? 'screenshot.png'), (string)($meta['icon'] ?? 'icon.png'), 'screenshot.jpg'] as $file) {
+        $file = basename($file);
+        $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+        if ($file !== '' && in_array($ext, ['png', 'jpg', 'jpeg', 'webp'], true) && is_file($root . '/' . $file) && !is_link($root . '/' . $file)) {
+            if (!is_file($pub . '/' . $file) || filemtime($root . '/' . $file) > filemtime($pub . '/' . $file)) {
+                $copied += @copy($root . '/' . $file, $pub . '/' . $file) ? 1 : 0;
+            }
+        }
+    }
+    $assets = $root . '/assets';
+    if (!is_dir($assets) || is_link($assets)) {
+        return $copied;
+    }
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($assets, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($it as $item) {
+        /** @var SplFileInfo $item */
+        if ($item->isLink()) {
+            continue;
+        }
+        $real = $item->getRealPath();
+        if ($real === false || !str_starts_with($real, $assets . DIRECTORY_SEPARATOR)) {
+            continue;
+        }
+        $rel = substr($real, strlen($root) + 1);
+        if (str_starts_with($rel, 'assets/demo/')) {
+            continue; // demo photos are read from themes/ by the importer; they don't need a public copy
+        }
+        $target = $pub . '/' . $rel;
+        if ($item->isDir()) {
+            if (!is_dir($target)) @mkdir($target, 0755, true);
+            continue;
+        }
+        if (!in_array(strtolower($item->getExtension()), ASHWA_THEME_PUBLIC_EXT, true)) {
+            continue;
+        }
+        if (!is_file($target) || $item->getMTime() > (int)@filemtime($target)) {
+            if (!is_dir(dirname($target))) @mkdir(dirname($target), 0755, true);
+            $copied += @copy($real, $target) ? 1 : 0;
+        }
+    }
+    return $copied;
+}
+
+/**
+ * Public URL of a file in the theme's assets/ folder, e.g. ashwa_theme_asset_url('css/theme.css').
+ * Looks in the active theme, then its parent. Returns '' when the file does not exist.
+ */
+function ashwa_theme_asset_url(string $rel, ?string $slug = null): string
+{
+    $rel = ltrim(str_replace('\\', '/', $rel), '/');
+    if ($rel === '' || str_contains($rel, '..') || !in_array(strtolower(pathinfo($rel, PATHINFO_EXTENSION)), ASHWA_THEME_PUBLIC_EXT, true)) {
+        return '';
+    }
+    foreach ($slug !== null ? [$slug] : ashwa_theme_chain() as $s) {
+        $source = ashwa_theme_dir($s) . '/assets/' . $rel;
+        if (!is_file($source)) {
+            continue;
+        }
+        $public = ASHWA_ROOT . '/public/themes/' . $s . '/assets/' . $rel;
+        if (!is_file($public) || filemtime($source) > filemtime($public)) {
+            ashwa_theme_publish_assets($s);
+        }
+        if (is_file($public)) {
+            return ashwa_url('themes/' . $s . '/assets/' . $rel) . '?v=' . filemtime($public);
+        }
+    }
+    return '';
 }

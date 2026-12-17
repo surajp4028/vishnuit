@@ -389,3 +389,24 @@ CREATE TABLE IF NOT EXISTS store_posts (
   INDEX (store_id, trashed_at),
   INDEX (store_id, category_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ashwa_catalog (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  kind VARCHAR(16) NOT NULL,
+  slug VARCHAR(64) NOT NULL,
+  name VARCHAR(160) NOT NULL,
+  version VARCHAR(32) NOT NULL,
+  author VARCHAR(160) NULL,
+  description VARCHAR(500) NULL,
+  category VARCHAR(40) NULL,
+  changelog TEXT NULL,
+  sha256 CHAR(64) NOT NULL,
+  size INT NOT NULL,
+  storage VARCHAR(8) NOT NULL,
+  zip_key VARCHAR(400) NOT NULL,
+  cover_key VARCHAR(400) NOT NULL,
+  cover_type VARCHAR(40) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY kind_slug_version (kind, slug, version),
+  INDEX kind_slug (kind, slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

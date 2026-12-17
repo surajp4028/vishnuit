@@ -2,13 +2,18 @@
 declare(strict_types=1);
 
 /** Idempotent schema patches for already-installed stores. */
-function ashwa_ensure_schema(): void
+function ashwa_ensure_schema(bool $refresh = false): void
 {
     static $done = false;
-    if ($done || !ashwa_is_installed()) {
+    if (($done && !$refresh) || !ashwa_is_installed()) {
         return;
     }
     $done = true;
+    try {
+        ashwa_migrate_default_theme_folder();
+    } catch (Throwable) {
+        // Retried on the next request; never block the shop on it.
+    }
     try {
         $orders = ashwa_table('orders');
         $users = ashwa_table('users');
@@ -300,17 +305,6 @@ function ashwa_ensure_schema(): void
             error_log('[ashwa trash purge] ' . $e->getMessage());
         }
         // Do NOT auto-seed demo Blog & News posts — empty /news until the seller writes real stories.
-        // One-shot: unpublish the old demo seed slugs if they are still published.
-        try {
-            $demoSlugs = ['welcome-new-season', 'how-we-pack-every-order', 'festive-edit-under-3999'];
-            $ph = implode(',', array_fill(0, count($demoSlugs), '?'));
-            ashwa_exec(
-                'UPDATE `' . ashwa_table('posts') . '` SET published=0 WHERE slug IN (' . $ph . ') AND published=1',
-                $demoSlugs
-            );
-        } catch (Throwable $e) {
-            error_log('[ashwa news demo unpublish] ' . $e->getMessage());
-        }
         try {
             if (function_exists('ashwa_products_repair_media_paths')) {
                 $bad = ashwa_fetch(
@@ -346,14 +340,29 @@ function ashwa_ensure_schema(): void
         } catch (Throwable $e) {
             error_log('[ashwa storefront mode] ' . $e->getMessage());
         }
-        // Existing shops: coded home → Pages Home (Builder), same layout stack.
-        // Runs after includes load; theme demo helpers are available via includes/demo-seed.php.
+        // 1.1.4: existing shops → editable Builder Home (live catalog; not locked coded home).
         try {
-            if (function_exists('ashwa_migrate_coded_home_to_builder')) {
-                ashwa_migrate_coded_home_to_builder();
+            if (function_exists('ashwa_enable_builder_home_for_existing')) {
+                ashwa_enable_builder_home_for_existing();
+            } elseif (function_exists('ashwa_revert_auto_builder_home')) {
+                ashwa_revert_auto_builder_home();
+            }
+            if (function_exists('ashwa_home_hero_follow_storefront_banners')) {
+                ashwa_home_hero_follow_storefront_banners();
             }
         } catch (Throwable $e) {
-            error_log('[ashwa home builder migrate] ' . $e->getMessage());
+            error_log('[ashwa home builder enable] ' . $e->getMessage());
+        }
+        // 1.1.3: remove auto-seeded /builder test page + demo blog from existing merchants.
+        try {
+            if (function_exists('ashwa_builder_purge_test_page')) {
+                ashwa_builder_purge_test_page();
+            }
+            if (function_exists('ashwa_purge_demo_blog_for_existing')) {
+                ashwa_purge_demo_blog_for_existing();
+            }
+        } catch (Throwable $e) {
+            error_log('[ashwa demo content purge] ' . $e->getMessage());
         }
     } catch (Throwable $e) {
         // Best-effort; don't break the storefront if ALTER fails mid-request.
@@ -406,4 +415,92 @@ function ashwa_schema_version(): int
     } catch (Throwable) {
         return 0;
     }
+}
+
+
+/**
+ * 1.2.1: Roar's folder moved from themes/vega to themes/roar (ASHWA_DEFAULT_THEME).
+ *
+ * An update applied by the 1.2.0 updater treats themes/roar as a merchant folder and leaves it in the
+ * update staging area, so take it from there; otherwise move the old folder. Options follow the new name.
+ * The old folder is retired only when no update is mid-flight, so a rollback still finds it.
+ */
+function ashwa_migrate_default_theme_folder(): void
+{
+    if ((string)ashwa_option('default_theme_slug_migrated', '') === '1') {
+        return;
+    }
+    $themes = ASHWA_ROOT . '/themes';
+    $new = $themes . '/' . ASHWA_DEFAULT_THEME;
+    $old = $themes . '/vega';
+    $isLegacy = static function (string $dir): bool {
+        $meta = is_file($dir . '/theme.json') ? json_decode((string)file_get_contents($dir . '/theme.json'), true) : null;
+        return is_array($meta) && ($meta['slug'] ?? '') === 'vega';
+    };
+    $state = function_exists('ashwa_update_state') ? ashwa_update_state() : null;
+
+    if (!is_dir($new) && is_array($state) && !empty($state['staging'])) {
+        $staged = rtrim((string)$state['staging'] . '/' . trim((string)($state['prefix'] ?? ''), '/'), '/')
+            . '/themes/' . ASHWA_DEFAULT_THEME;
+        $real = realpath($staged);
+        $root = realpath(ASHWA_ROOT . '/storage/updates');
+        if ($real !== false && $root !== false && str_starts_with($real, $root . DIRECTORY_SEPARATOR)
+            && is_file($real . '/theme.json')) {
+            @rename($real, $new);
+        }
+    }
+    if (!is_dir($new) && is_dir($old) && $isLegacy($old) && !$state) {
+        // No new copy anywhere: keep the shop on the old Roar files under the new name.
+        if (@rename($old, $new)) {
+            $meta = json_decode((string)file_get_contents($new . '/theme.json'), true) ?: [];
+            $meta['slug'] = ASHWA_DEFAULT_THEME;
+            @file_put_contents($new . '/theme.json', json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        }
+    }
+    if (!is_dir($new)) {
+        return; // try again next request
+    }
+
+    if ((string)ashwa_option('active_theme', '') === 'vega') {
+        ashwa_option_set('active_theme', ASHWA_DEFAULT_THEME);
+    }
+    foreach ([
+        'theme_mods_vega' => 'theme_mods_' . ASHWA_DEFAULT_THEME,
+        'vega_demo_imported' => 'theme_demo_imported',
+        'vega_builder_home' => 'builder_home',
+    ] as $from => $to) {
+        $value = ashwa_option($from);
+        if ($value !== null && ashwa_option($to) === null) {
+            ashwa_option_set($to, $value);
+        }
+    }
+
+    if ($state) {
+        return; // an update is running; retire the old folder on a later request
+    }
+    if (is_dir($old) && $isLegacy($old)) {
+        $dest = ASHWA_ROOT . '/storage/backups/legacy-theme-vega-' . date('Ymd-His');
+        @mkdir(dirname($dest), 0775, true);
+        if (!@rename($old, $dest)) {
+            return;
+        }
+    }
+    $oldPublic = ASHWA_ROOT . '/public/themes/vega';
+    $newPublic = ASHWA_ROOT . '/public/themes/' . ASHWA_DEFAULT_THEME;
+    if (is_dir($oldPublic)) {
+        if (!is_dir($newPublic)) {
+            @rename($oldPublic, $newPublic);
+        } else {
+            foreach (glob($oldPublic . '/*') ?: [] as $f) {
+                if (is_file($f)) {
+                    @unlink($f);
+                }
+            }
+            @rmdir($oldPublic);
+        }
+    }
+    foreach (['theme_mods_vega', 'vega_demo_imported', 'vega_builder_home'] as $legacy) {
+        ashwa_option_delete($legacy);
+    }
+    ashwa_option_set('default_theme_slug_migrated', '1');
 }

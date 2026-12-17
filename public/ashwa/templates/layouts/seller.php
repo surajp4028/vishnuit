@@ -58,6 +58,7 @@ $navGroups = [
         'children' => [
           ['href' => 'appearance-site.php', 'label' => 'Overview'],
           ['href' => 'appearance-theme-library.php', 'label' => 'Themes'],
+          ['href' => 'appearance-customize.php', 'label' => 'Customize'],
           ['href' => 'appearance-plugins.php', 'label' => 'Plugins'],
           ['href' => 'appearance-general.php', 'label' => 'General'],
           ['href' => 'appearance-header.php', 'label' => 'Header'],
@@ -198,7 +199,7 @@ $storeUrl = ashwa_url();
     </nav>
     <div class="space-y-0.5 border-t border-border p-3">
       <a href="<?= e($storeUrl) ?>" target="_blank" rel="noopener" class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-muted hover:bg-foreground/5 hover:text-foreground"><?= ashwa_icon('external-link', 'size-4') ?> View my store</a>
-      <a href="<?= e(ashwa_url('seller/logout.php')) ?>" class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-muted hover:bg-red-500/10 hover:text-red-500"><?= ashwa_icon('log-out', 'size-4') ?> Log out</a>
+      <form method="post" action="<?= e(ashwa_url('seller/logout.php')) ?>"><?= ashwa_csrf_field() ?><button type="submit" class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-muted hover:bg-red-500/10 hover:text-red-500"><?= ashwa_icon('log-out', 'size-4') ?> Log out</button></form>
     </div>
   </aside>
 
@@ -285,7 +286,7 @@ $storeUrl = ashwa_url();
         <?php endforeach; ?>
       <?php endforeach; ?>
       <a href="<?= e($storeUrl) ?>" target="_blank" rel="noopener" class="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold"><?= ashwa_icon('external-link', 'size-5 text-muted') ?>View my store</a>
-      <a href="<?= e(ashwa_url('seller/logout.php')) ?>" class="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold text-red-500"><?= ashwa_icon('log-out', 'size-5') ?>Log out</a>
+      <form method="post" action="<?= e(ashwa_url('seller/logout.php')) ?>"><?= ashwa_csrf_field() ?><button type="submit" class="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-semibold text-red-500"><?= ashwa_icon('log-out', 'size-5') ?>Log out</button></form>
     </div>
   </div>
 </div>
@@ -339,5 +340,7 @@ document.querySelectorAll('[data-nav-accordion]').forEach((box) => {
   });
 });
 </script>
+<script src="<?= e(ashwa_asset('js/seller-unsaved.js')) ?>" defer></script>
+<script src="<?= e(ashwa_asset('js/seller-img-fallback.js')) ?>" defer></script>
 </body>
 </html>

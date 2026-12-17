@@ -11,7 +11,7 @@ $btnDark = ashwa_ui_btn_dark();
 $btnLight = ashwa_ui_btn_light();
 $store = ashwa_store_settings();
 
-if (!ashwa_theme_supports('appearance_screens')) {
+if (!ashwa_theme_supports('appearance_general')) {
     $ashwaThemeScreen = 'general';
     require ASHWA_ROOT . '/templates/partials/theme-owned-screen.php';
     exit;

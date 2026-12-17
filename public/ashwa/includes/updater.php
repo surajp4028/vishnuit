@@ -35,7 +35,39 @@ function ashwa_update_seed_files(): array
 /** Dirs that hold both code and protected files — the update descends into them instead of swapping them whole. */
 function ashwa_update_mixed_dirs(): array
 {
-    return ['public', 'config'];
+    return ['public', 'config', 'themes', 'plugins'];
+}
+
+/** Core-owned package slugs. Merchant-installed theme/plugin folders are never swapped from a release. */
+function ashwa_update_core_theme_slugs(): array
+{
+    // 'vega' is Roar's folder name before 1.2.1; ashwa_migrate_default_theme_folder() retires it.
+    return [ASHWA_DEFAULT_THEME, 'vega'];
+}
+
+function ashwa_update_core_plugin_slugs(): array
+{
+    return ['razorpay', 'shiprocket'];
+}
+
+function ashwa_update_core_owned_package(string $kindDir, string $slug): bool
+{
+    if ($kindDir === 'themes') {
+        return in_array($slug, ashwa_update_core_theme_slugs(), true);
+    }
+    if ($kindDir === 'plugins') {
+        return in_array($slug, ashwa_update_core_plugin_slugs(), true);
+    }
+    return false;
+}
+
+/** Skip merchant packages even when a core zip ships extra copies of themes/ or plugins/. */
+function ashwa_update_skip_merchant_package(string $rel): bool
+{
+    if (!preg_match('#^(themes|plugins)/([^/]+)(?:/|$)#', $rel, $m)) {
+        return false;
+    }
+    return !ashwa_update_core_owned_package($m[1], $m[2]);
 }
 
 function ashwa_update_dir(string $sub = ''): string
@@ -103,39 +135,119 @@ function ashwa_maintenance_page(): never
 /* ---------------- Update check (cached 12h) ---------------- */
 
 /** @return array{status:int, body:string, error:string} */
-function ashwa_http_get(string $url, int $timeout, ?string $saveTo = null): array
+function ashwa_http_get(string $url, int $timeout, ?string $saveTo = null, ?string $origin = null, int $redirects = 0): array
 {
-    if (!function_exists('curl_init')) {
-        return ['status' => 0, 'body' => '', 'error' => 'PHP curl extension is missing.'];
+    $failure = ['status' => 0, 'body' => '', 'error' => 'Untrusted or unavailable package origin.'];
+    $parts = parse_url($url);
+    $trusted = parse_url($origin ?? ASHWA_UPDATE_URL);
+    if (!is_array($parts) || !is_array($trusted) || preg_match('/[\\\\\x00-\x20]/', $url)
+        || isset($parts['fragment']) || isset($parts['user']) || isset($parts['pass']) || !function_exists('curl_init')) {
+        return $failure;
     }
-    $ch = curl_init($url);
-    $fh = null;
-    $opts = [
-        CURLOPT_FOLLOWLOCATION => true,
-        CURLOPT_MAXREDIRS => 5,
-        CURLOPT_CONNECTTIMEOUT => min(10, $timeout),
-        CURLOPT_TIMEOUT => $timeout,
-        CURLOPT_USERAGENT => 'Ashwa/' . ASHWA_VERSION . ' (+' . ashwa_base_url() . ')',
-        CURLOPT_HTTPHEADER => ['Accept: application/json, application/zip'],
-    ];
-    if ($saveTo !== null) {
-        $fh = fopen($saveTo, 'wb');
-        if (!$fh) {
-            return ['status' => 0, 'body' => '', 'error' => 'Cannot write to storage/updates.'];
+    $host = strtolower($parts['host'] ?? '');
+    $scheme = $parts['scheme'] ?? '';
+    $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
+    $local = in_array($host, ['localhost', '127.0.0.1'], true);
+    if ($host === '' || $host !== strtolower($trusted['host'] ?? '') || $scheme !== ($trusted['scheme'] ?? '')
+        || $port !== ($trusted['port'] ?? ($scheme === 'https' ? 443 : 80))
+        || ($scheme !== 'https' && !($local && $scheme === 'http'))) {
+        return $failure;
+    }
+    $addresses = $local ? ['127.0.0.1'] : gethostbynamel($host);
+    if (!$addresses) {
+        return $failure;
+    }
+    foreach ($addresses as $ip) {
+        if (!$local && !ashwa_public_ipv4($ip)) {
+            return $failure;
         }
-        $opts[CURLOPT_FILE] = $fh;
-    } else {
-        $opts[CURLOPT_RETURNTRANSFER] = true;
     }
-    curl_setopt_array($ch, $opts);
-    $body = curl_exec($ch);
+    $fh = $saveTo !== null ? fopen($saveTo, 'wb') : null;
+    if ($fh === false) {
+        return $failure;
+    }
+    $body = '';
+    $received = 0;
+    $limit = $saveTo === null ? 1024 * 1024 : 32 * 1024 * 1024;
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_PROTOCOLS => $scheme === 'https' ? CURLPROTO_HTTPS : CURLPROTO_HTTP,
+        CURLOPT_PROXY => '',
+        CURLOPT_RESOLVE => ["{$host}:{$port}:{$addresses[0]}"],
+        CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => min(10, $timeout),
+        CURLOPT_HTTPHEADER => ['Accept: application/json, application/zip', 'X-Ashwa-Direct: 1'],
+        CURLOPT_WRITEFUNCTION => static function ($ch, string $chunk) use (&$received, &$body, $limit, $fh): int {
+            $received += strlen($chunk);
+            if ($received > $limit) {
+                return 0;
+            }
+            if ($fh) {
+                return (int)fwrite($fh, $chunk);
+            }
+            $body .= $chunk;
+            return strlen($chunk);
+        },
+    ]);
+    $ok = curl_exec($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $err = curl_error($ch);
+    $error = curl_error($ch);
+    $next = (string)curl_getinfo($ch, CURLINFO_REDIRECT_URL);
     curl_close($ch);
     if ($fh) {
         fclose($fh);
     }
-    return ['status' => $status, 'body' => is_string($body) ? $body : '', 'error' => $err];
+    if ($saveTo !== null && $redirects < 2 && $ok && in_array($status, [301, 302, 303, 307, 308], true)) {
+        $origins = defined('ASHWA_PACKAGE_DOWNLOAD_ORIGINS') ? (array)ASHWA_PACKAGE_DOWNLOAD_ORIGINS : [];
+        array_unshift($origins, $origin ?? ASHWA_UPDATE_URL);
+        foreach ($origins as $allowed) {
+            $candidate = parse_url($next);
+            $allowedParts = parse_url($allowed);
+            if (is_array($candidate) && is_array($allowedParts) && ($candidate['scheme'] ?? '') === 'https'
+                && strtolower($candidate['host'] ?? '') === strtolower($allowedParts['host'] ?? '')
+                && ($candidate['port'] ?? 443) === ($allowedParts['port'] ?? 443)) {
+                return ashwa_http_get($next, $timeout, $saveTo, $allowed, $redirects + 1);
+            }
+        }
+        return $failure;
+    }
+    return ['status' => $ok === false ? 0 : $status, 'body' => $body, 'error' => $error];
+}
+
+function ashwa_public_ipv4(string $ip): bool
+{
+    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+        return false;
+    }
+    [$a, $b, $c] = array_map('intval', explode('.', $ip));
+    return $a < 224 && !($a === 100 && $b >= 64 && $b <= 127)
+        && !($a === 192 && (($b === 0 && $c <= 2) || ($b === 88 && $c === 99)))
+        && !($a === 198 && (in_array($b, [18, 19], true) || ($b === 51 && $c === 100)))
+        && !($a === 203 && $b === 0 && $c === 113);
+}
+
+function ashwa_package_verified(string $kind, string $slug, array $item): bool
+{
+    $pins = defined('ASHWA_TRUSTED_PACKAGES') ? ASHWA_TRUSTED_PACKAGES : [];
+    $identity = $kind . '/' . $slug . '/' . ($item['version'] ?? '');
+    $digest = (string)($item['sha256'] ?? '');
+    if (is_array($pins) && isset($pins[$identity]) && preg_match('/^[a-f0-9]{64}$/D', $digest)) {
+        return is_string($pins[$identity]) && hash_equals($pins[$identity], $digest);
+    }
+    $key = base64_decode(defined('ASHWA_PACKAGE_PUBLIC_KEY') ? ASHWA_PACKAGE_PUBLIC_KEY : (getenv('ASHWA_PACKAGE_PUBLIC_KEY') ?: ''), true);
+    $sig = base64_decode((string)($item['signature'] ?? ''), true);
+    if (!is_string($key) || strlen($key) !== 32 || !is_string($sig) || strlen($sig) !== 64
+        || !preg_match('/^[a-z0-9-]+$/D', $slug)
+        || !preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/D', (string)($item['version'] ?? ''))
+        || !preg_match('/^[a-f0-9]{64}$/D', (string)($item['sha256'] ?? ''))) {
+        return false;
+    }
+    $message = implode("\n", ['ashwa-v1', $kind, $slug, $item['version'], $item['sha256'], (string)(int)($item['size'] ?? 0)]);
+    if (function_exists('sodium_crypto_sign_verify_detached')) {
+        return sodium_crypto_sign_verify_detached($sig, $message, $key);
+    }
+    require_once ASHWA_ROOT . '/includes/ed25519.php'; // hosts without ext-sodium (e.g. XAMPP for Mac)
+    return ashwa_ed25519_verify($sig, $message, $key);
 }
 
 /**
@@ -152,19 +264,20 @@ function ashwa_update_check(bool $force = false): array
     $out = ['checked_at' => time(), 'ok' => false, 'latest' => null, 'error' => null];
     if ($res['status'] === 200) {
         $j = json_decode($res['body'], true);
-        if (is_array($j) && preg_match('/^\d+\.\d+\.\d+$/', (string)($j['version'] ?? '')) && preg_match('/^[a-f0-9]{64}$/', (string)($j['sha256'] ?? ''))) {
+        if (is_array($j) && ashwa_package_verified('release', 'ashwa', $j) && preg_match('/^\d+\.\d+\.\d+$/', (string)($j['version'] ?? '')) && preg_match('/^[a-f0-9]{64}$/', (string)($j['sha256'] ?? ''))) {
             $out['ok'] = true;
             $out['latest'] = [
                 'version' => (string)$j['version'],
                 'changelog' => (string)($j['changelog'] ?? ''),
                 'sha256' => (string)$j['sha256'],
+                'signature' => (string)($j['signature'] ?? ''),
                 'min_php' => (string)($j['min_php'] ?? '8.1'),
                 'size' => (int)($j['size'] ?? 0),
                 'released_at' => (string)($j['released_at'] ?? ''),
                 'download_url' => (string)($j['download_url'] ?? $j['zip_url'] ?? ''),
             ];
         } else {
-            $out['error'] = 'Update server sent an unexpected answer.';
+            $out['error'] = 'Release metadata is invalid or its digest is not trusted by this shop.';
         }
     } elseif ($res['status'] === 404) {
         $out['ok'] = true; // reachable, nothing published yet
@@ -294,6 +407,9 @@ function ashwa_update_code_paths(string $root, string $rel = ''): array
             continue;
         }
         $r = $rel === '' ? $name : $rel . '/' . $name;
+        if (ashwa_update_skip_merchant_package($r)) {
+            continue;
+        }
         if (ashwa_update_is_protected($r)) {
             continue;
         }
@@ -370,6 +486,7 @@ function ashwa_update_step_start(): array
     $state = [
         'id' => date('Ymd-His') . '-' . bin2hex(random_bytes(3)),
         'from' => ASHWA_VERSION, 'to' => $latest['version'], 'sha256' => $latest['sha256'],
+        'signature' => $latest['signature'], 'size' => $latest['size'],
         'url' => $latest['download_url'], 'changelog' => $latest['changelog'], 'started' => time(), 'step' => 'start',
     ];
     ashwa_update_state_save($state);
@@ -403,6 +520,9 @@ function ashwa_update_step_download(): array
 function ashwa_update_step_verify(): array
 {
     $s = ashwa_update_require_state('download');
+    if (!ashwa_package_verified('release', 'ashwa', ['version' => $s['to']] + $s) || filesize($s['zip']) !== (int)$s['size']) {
+        throw new RuntimeException('Release signature or size mismatch.');
+    }
     $hash = hash_file('sha256', $s['zip']);
     if (!hash_equals((string)$s['sha256'], (string)$hash)) {
         throw new RuntimeException('Checksum mismatch — the download is damaged or was changed. Nothing was installed.');
@@ -410,6 +530,10 @@ function ashwa_update_step_verify(): array
     $z = new ZipArchive();
     if ($z->open($s['zip']) !== true) {
         throw new RuntimeException('The update file is not a valid zip.');
+    }
+    if (!ashwa_archive_ok($z, 8000, 256 << 20, 32 << 20)) {
+        $z->close();
+        throw new RuntimeException('Unsafe or oversized core archive.');
     }
     // Releases may be zipped with a single top folder (ashwa/…) or flat.
     $prefix = '';
@@ -484,6 +608,9 @@ function ashwa_update_step_extract(): array
     ashwa_update_state_save($s);
     try {
         foreach (ashwa_update_code_paths($src) as $rel) {
+            if (ashwa_update_skip_merchant_package($rel)) {
+                continue;
+            }
             $new = $src . '/' . $rel;
             $cur = ASHWA_ROOT . '/' . $rel;
             $had = file_exists($cur);
@@ -602,7 +729,7 @@ function ashwa_update_abort(string $reason): void
 function ashwa_maybe_migrate_after_manual_upload(): void
 {
     try {
-        if ((string)ashwa_option('code_version', '') === ASHWA_VERSION || ashwa_update_state()) {
+        if (((string)ashwa_option('code_version', '') === ASHWA_VERSION && ashwa_schema_version() >= 11) || ashwa_update_state()) {
             return;
         }
         ashwa_run_migrations();

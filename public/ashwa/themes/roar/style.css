@@ -1,0 +1,84 @@
+/*
+Theme Name: Roar
+Theme URI: https://ashwa.store
+Author: Ashwa
+Author URI: https://ashwa.store
+Description: Default Ashwa storefront. Homepage, pages, blog, shop, and account templates share one header and footer.
+Version: 1.2.0
+Text Domain: roar
+*/
+
+/* Shared store CSS is enqueued from public/assets. Roar-only rules live here. */
+
+/* Logo row keeps its own fill. The category row below is the frosted one. */
+header[data-header-layout] {
+  background-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+header.is-stuck {
+  background-color: transparent;
+}
+.ashwa-header-bar {
+  background: color-mix(in srgb, var(--background) 96%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+header.is-stuck .ashwa-header-bar {
+  background-color: var(--background);
+  box-shadow: 0 10px 28px -22px rgba(10, 15, 31, .55);
+}
+header.ashwa-header-over:not(.is-solid) .ashwa-header-bar {
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+header.ashwa-header-over.is-solid .ashwa-header-bar {
+  background: color-mix(in srgb, var(--background) 92%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+/* Secondary menu: All, Ethnic wear, Sarees… frosts whatever scrolls under it. */
+.ashwa-secondary-nav {
+  background: color-mix(in srgb, var(--background) 90%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
+}
+header.ashwa-header-over:not(.is-solid) .ashwa-secondary-nav {
+  background: color-mix(in srgb, #0b0d12 78%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+
+/* ---- Theme settings (theme.json "settings", Appearance → Customize) ---- */
+
+/* Product cards */
+body .roar-card-media,
+body .ashwa-card-media {
+  aspect-ratio: var(--roar-card-ratio, 3 / 4);
+  border-radius: var(--roar-card-radius, 0px);
+}
+body .roar-card-off,
+body .ashwa-card-off,
+body .roar-card-low { color: var(--roar-sale, #ff3f6c); }
+body[data-theme-card-hover="0"] [data-card-images] [data-card-img]:not(:first-child),
+body[data-theme-card-hover="0"] .roar-card-bars,
+body[data-theme-card-hover="0"] .ashwa-card-bars { display: none; }
+body[data-theme-card-discount="0"] :is(.roar-card-off, .ashwa-card-off) { display: none; }
+body[data-theme-card-swatches="0"] :is(.roar-card-swatches, .ashwa-card-swatches) { display: none; }
+body[data-theme-card-wishlist="0"] :is(.roar-card-wish, .ashwa-card-wish) { display: none; }
+
+/* Shop grid: products per row on desktop */
+@media (min-width: 1024px) {
+  body[data-theme-shop-columns="3"] .roar-shop-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  body[data-theme-shop-columns="4"] .roar-shop-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  body[data-theme-shop-columns="5"] .roar-shop-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+/* Homepage slider height on desktop (standard keeps the core min(72vh, 680px)) */
+@media (min-width: 1024px) {
+  body[data-theme-hero-height="compact"] .ashwa-home-hero .ashwa-hero-frame { height: min(56vh, 520px); }
+  body[data-theme-hero-height="tall"] .ashwa-home-hero .ashwa-hero-frame { height: min(86vh, 820px); }
+}

@@ -4,20 +4,17 @@ declare(strict_types=1);
 function ashwa_current_user(): ?array
 {
     $id = $_SESSION['user_id'] ?? null;
-    if (!$id) {
+    if (!$id || empty($_SESSION['login_rotated'])) {
         return null;
     }
     $t = ashwa_table('users');
-    $u = ashwa_fetch("SELECT id, email, name, phone, role, avatar, status, session_ver FROM `{$t}` WHERE id = ? AND status = 'active'", [(int)$id]);
+    $u = ashwa_fetch("SELECT id, email, name, phone, role, avatar, address, status, session_ver FROM `{$t}` WHERE id = ? AND status = 'active'", [(int)$id]);
     if (!$u) {
         return null;
     }
     // Seller "force logout" / session clear bumps session_ver — drop stale cookies.
     $want = (int)($u['session_ver'] ?? 1);
-    if (!isset($_SESSION['session_ver'])) {
-        // Sessions started before session_ver existed — adopt current value once.
-        $_SESSION['session_ver'] = $want;
-    } elseif ((int)$_SESSION['session_ver'] !== $want) {
+    if (!isset($_SESSION['session_ver']) || (int)$_SESSION['session_ver'] !== $want) {
         return null;
     }
     return $u;
@@ -33,35 +30,29 @@ function ashwa_login(int $userId, bool $remember = true): void
     $verRow = ashwa_fetch("SELECT session_ver FROM `{$t}` WHERE id=?", [$userId]);
     $sessionVer = (int)($verRow['session_ver'] ?? 1);
 
-    // Align PHP session cookie lifetime BEFORE regenerate so PHP emits one coherent cookie
-    // (a second manual setcookie caused dual Set-Cookie and browsers dropping the login).
-    ini_set('session.cookie_lifetime', (string)$lifetime);
-    session_set_cookie_params([
-        'lifetime' => $lifetime,
-        'path' => '/',
-        'secure' => $https,
-        'httponly' => true,
-        'samesite' => 'Lax',
-    ]);
-
-    // Auth keys before regenerate so the old id (briefly kept) still carries them.
-    $_SESSION['user_id'] = $userId;
-    $_SESSION['remember'] = $remember ? 1 : 0;
-    $_SESSION['session_ver'] = $sessionVer;
-    if (isset($_SESSION['_flash']['error']) && $_SESSION['_flash']['error'] === 'Please sign in to continue.') {
-        unset($_SESSION['_flash']['error']);
+    if (!session_regenerate_id(true)) {
+        throw new RuntimeException('Could not start a secure login session.');
     }
-
-    // false: keep previous session file briefly for in-flight requests.
-    session_regenerate_id(false);
-
-    // Re-assert after regenerate (strict mode / some PHP builds can drop keys).
+    setcookie(session_name(), session_id(), [
+        'expires' => time() + $lifetime, 'path' => '/', 'secure' => $https,
+        'httponly' => true, 'samesite' => 'Lax',
+    ]);
+    $guestWish = $_SESSION['wishlist_ids'] ?? [];
+    unset($_SESSION['_flash']['error']);
     $_SESSION['user_id'] = $userId;
+    $_SESSION['login_rotated'] = true;
     $_SESSION['remember'] = $remember ? 1 : 0;
     $_SESSION['session_ver'] = $sessionVer;
     $_SESSION['_csrf'] = bin2hex(random_bytes(32));
+    if (is_array($guestWish) && $guestWish) {
+        $_SESSION['wishlist_ids'] = $guestWish;
+    }
 
     ashwa_exec("UPDATE `{$t}` SET last_login = ? WHERE id = ?", [ashwa_now(), $userId]);
+    $role = (string)(ashwa_fetch("SELECT role FROM `{$t}` WHERE id=?", [$userId])['role'] ?? '');
+    if ($role === 'customer' && function_exists('ashwa_wishlist_merge_guest')) {
+        ashwa_wishlist_merge_guest($userId);
+    }
 }
 
 /** Bump session_ver so every existing cookie/session for this user is rejected. */
@@ -129,14 +120,11 @@ function ashwa_login_attempt(string $id, string $password, bool $remember = true
 
     $t = ashwa_table('users');
     $email = strtolower($id);
-    $phone = preg_replace('/\D+/', '', $id) ?: '';
-    if (strlen($phone) === 12 && str_starts_with($phone, '91')) {
-        $phone = substr($phone, 2);
-    }
+    $phone = ashwa_login_identifier($id);
     $user = null;
     if (str_contains($id, '@')) {
         $user = ashwa_fetch("SELECT * FROM `{$t}` WHERE email=? LIMIT 1", [$email]);
-    } elseif (strlen($phone) >= 10) {
+    } elseif (ctype_digit($phone) && strlen($phone) >= 10) {
         $user = ashwa_fetch("SELECT * FROM `{$t}` WHERE phone=? LIMIT 1", [$phone]);
         if (!$user) {
             // Also try email column in case someone typed digits-only local-part unlikely; keep phone-first.
@@ -145,16 +133,9 @@ function ashwa_login_attempt(string $id, string $password, bool $remember = true
         $user = ashwa_fetch("SELECT * FROM `{$t}` WHERE email=? LIMIT 1", [$email]);
     }
 
-    if (!$user) {
-        $label = str_contains($id, '@') ? 'email' : (strlen($phone) >= 10 ? 'phone' : 'email');
-        return ['ok' => false, 'code' => 'not_found', 'error' => $label === 'phone' ? 'No account with this phone number.' : 'No account with this email.'];
-    }
-    if (($user['status'] ?? '') !== 'active') {
-        return ['ok' => false, 'code' => 'inactive', 'error' => 'This account is blocked. Please contact support.'];
-    }
     $hash = (string)($user['password_hash'] ?? '');
-    if ($hash === '' || !ashwa_verify_password($password, $hash)) {
-        return ['ok' => false, 'code' => 'bad_password', 'error' => 'Wrong password.'];
+    if (!$user || ($user['status'] ?? '') !== 'active' || $hash === '' || !ashwa_verify_password($password, $hash)) {
+        return ['ok' => false, 'code' => 'bad_password', 'error' => 'The login details are incorrect.'];
     }
 
     $role = (string)($user['role'] ?? '');
@@ -178,26 +159,39 @@ function ashwa_login_attempt(string $id, string $password, bool $remember = true
     }
 
     ashwa_login((int)$user['id'], $remember);
-    if (function_exists('ashwa_login_rate_clear')) {
-        ashwa_login_rate_clear();
+    if (function_exists('ashwa_rate_limit_clear')) {
+        ashwa_rate_limit_clear('login-account:' . hash('sha256', ashwa_login_identifier($id)));
     }
     return ['ok' => true, 'user' => $user];
 }
 
 function ashwa_login_client_ip(): string
 {
-    $ip = (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? 'local');
+    $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'local');
     return trim(explode(',', $ip)[0]) ?: 'local';
 }
 
-/** Simple per-IP login throttle (file-backed, same helper as public track). */
-function ashwa_login_rate_limited(): bool
+function ashwa_login_identifier(string $raw): string
+{
+    $id = strtolower(trim($raw));
+    if (!str_contains($id, '@')) {
+        $digits = preg_replace('/\D+/', '', $id) ?: '';
+        if (strlen($digits) >= 10) {
+            return strlen($digits) === 12 && str_starts_with($digits, '91') ? substr($digits, 2) : $digits;
+        }
+    }
+    return $id;
+}
+
+function ashwa_login_rate_limited(string $id): bool
 {
     if (!function_exists('ashwa_rate_limit')) {
         return false;
     }
     // 30 attempts / 10 min — browser QA + typos shouldn't lock a real seller out.
-    return !ashwa_rate_limit('login:' . ashwa_login_client_ip(), 30, 600);
+    $account = ashwa_login_identifier($id);
+    return !ashwa_rate_limit('login:' . ashwa_login_client_ip(), 30, 600)
+        || !ashwa_rate_limit('login-account:' . hash('sha256', $account), 30, 600);
 }
 
 function ashwa_login_rate_clear(): void
@@ -263,9 +257,17 @@ function ashwa_login_with_google(array $claims, string $roleHint = 'customer'): 
     $user = ashwa_fetch("SELECT * FROM `{$t}` WHERE google_sub=? LIMIT 1", [$sub]);
     if (!$user) {
         $user = ashwa_fetch("SELECT * FROM `{$t}` WHERE email=? LIMIT 1", [$email]);
+        if ($user && ($user['role'] ?? '') === 'customer' && ($user['verified_login_email'] ?? '') !== $email) {
+            return ['ok' => false, 'error' => 'verify_password'];
+        }
         if ($user) {
+            if (!empty($user['google_sub']) && !hash_equals((string)$user['google_sub'], $sub)) {
+                return ['ok' => false, 'error' => 'google'];
+            }
             if (empty($user['google_sub'])) {
-                ashwa_exec("UPDATE `{$t}` SET google_sub=? WHERE id=? AND google_sub IS NULL", [$sub, (int)$user['id']]);
+                if (!ashwa_exec("UPDATE `{$t}` SET google_sub=? WHERE id=? AND google_sub IS NULL", [$sub, (int)$user['id']])) {
+                    return ['ok' => false, 'error' => 'google'];
+                }
                 $user['google_sub'] = $sub;
             }
         } else {
@@ -274,8 +276,8 @@ function ashwa_login_with_google(array $claims, string $roleHint = 'customer'): 
             }
             $hash = ashwa_hash_password(bin2hex(random_bytes(32)));
             ashwa_exec(
-                "INSERT INTO `{$t}` (email, name, phone, password_hash, role, google_sub, status) VALUES (?,?,NULL,?,'customer',?,'active')",
-                [$email, $name ?: explode('@', $email)[0], $hash, $sub]
+                "INSERT INTO `{$t}` (email, name, phone, password_hash, role, google_sub, verified_login_email, status) VALUES (?,?,NULL,?,'customer',?,?,'active')",
+                [$email, $name ?: explode('@', $email)[0], $hash, $sub, $email]
             );
             $user = ashwa_fetch("SELECT * FROM `{$t}` WHERE id=?", [(int)ashwa_insert_id()]);
         }
@@ -292,6 +294,12 @@ function ashwa_login_with_google(array $claims, string $roleHint = 'customer'): 
     if ($name !== '' && ($user['name'] ?? '') === '') {
         ashwa_exec("UPDATE `{$t}` SET name=? WHERE id=?", [$name, (int)$user['id']]);
     }
+    if ($user['role'] === 'customer') {
+        if (($user['verified_login_email'] ?? '') !== $email || strtolower($user['email']) !== $email) {
+            return ['ok' => false, 'error' => 'verify_password'];
+        }
+        ashwa_claim_email_orders((int)$user['id'], $email);
+    }
     ashwa_login((int)$user['id']);
     return ['ok' => true, 'user' => $user];
 }
@@ -299,94 +307,30 @@ function ashwa_login_with_google(array $claims, string $roleHint = 'customer'): 
 function ashwa_safe_next_path(string $raw, string $fallback = '/account'): string
 {
     $raw = trim($raw);
-    if ($raw === '' || $raw[0] !== '/' || str_starts_with($raw, '//') || str_contains($raw, '://')) {
+    $decoded = rawurldecode($raw);
+    if (!str_starts_with($raw, '/') || str_starts_with($decoded, '//')
+        || str_contains($decoded, '\\') || preg_match('/[\x00-\x1f\x7f]/', $decoded) || str_contains($decoded, '://')) {
         return $fallback;
     }
     return $raw;
 }
 
-/**
- * Find a customer by email (preferred) or phone, or create a silent account.
- * Email-first so guest checkout can log in later via email / forgot-password.
- * Never attaches a new email/phone onto an existing different account from an unauthenticated form.
- *
- * @return array{id:int,email:?string,name:string,phone:?string,role:string}|null
- */
-function ashwa_find_or_create_customer(string $name, ?string $phone, ?string $email): ?array
+function ashwa_claim_email_orders(int $id, string $verifiedEmail): void
 {
-    $name = ashwa_str($name, 120);
-    $phone = $phone !== null && $phone !== '' ? (preg_replace('/\D/', '', $phone) ?: null) : null;
-    if ($phone !== null && strlen($phone) === 12 && str_starts_with($phone, '91')) {
-        $phone = substr($phone, 2);
+    ashwa_exec('UPDATE `' . ashwa_table('orders') . '` SET customer_id=?, owner_verified=1 WHERE owner_verified=0 AND LOWER(email)=?', [$id, strtolower($verifiedEmail)]);
+}
+
+function ashwa_require_owner(): void
+{
+    if ((ashwa_require_seller()['role'] ?? '') !== 'admin') {
+        http_response_code(403);
+        exit('Only the store owner can manage executable packages.');
     }
-    if ($phone !== null && strlen($phone) < 10) {
-        $phone = null;
-    }
-    $email = $email !== null && $email !== '' ? strtolower(ashwa_str($email, 190)) : null;
-    if ($email !== null && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $email = null;
-    }
-    if (!$phone && !$email) {
-        return null;
-    }
-    $t = ashwa_table('users');
-    $user = null;
-    // Email first — login identity for guests.
-    if ($email) {
-        $user = ashwa_fetch("SELECT * FROM `{$t}` WHERE LOWER(email)=? AND role='customer' LIMIT 1", [$email]);
-    }
-    if (!$user && $phone) {
-        $user = ashwa_fetch("SELECT * FROM `{$t}` WHERE phone=? AND role='customer' LIMIT 1", [$phone]);
-    }
-    if ($user) {
-        if ($name !== '' && ($user['name'] ?? '') === '') {
-            ashwa_exec("UPDATE `{$t}` SET name=? WHERE id=?", [$name, (int)$user['id']]);
-            $user['name'] = $name;
-        }
-        // Fill missing phone on an email-matched account (safe: same person placing order).
-        if ($phone && empty($user['phone'])) {
-            $taken = ashwa_fetch("SELECT id FROM `{$t}` WHERE phone=? AND id<>? LIMIT 1", [$phone, (int)$user['id']]);
-            if (!$taken) {
-                ashwa_exec("UPDATE `{$t}` SET phone=? WHERE id=?", [$phone, (int)$user['id']]);
-                $user['phone'] = $phone;
-            }
-        }
-        return $user;
-    }
-    // Email already used by admin/seller (unique key) — don't crash checkout; link order without a new row.
-    if ($email) {
-        $existing = ashwa_fetch("SELECT * FROM `{$t}` WHERE LOWER(email)=? LIMIT 1", [$email]);
-        if ($existing) {
-            return $existing;
-        }
-    }
-    // New silent account — keep email so they can recover / log in later.
-    $hash = ashwa_hash_password(bin2hex(random_bytes(24)));
-    $display = $name !== '' ? $name : ($email ? explode('@', $email)[0] : 'Customer');
-    try {
-        ashwa_exec(
-            "INSERT INTO `{$t}` (email, name, phone, password_hash, role, status) VALUES (?,?,?,?,'customer','active')",
-            [$email, $display, $phone, $hash]
-        );
-    } catch (Throwable $e) {
-        // Race / unique email — re-fetch whatever owns the email or phone.
-        if ($email) {
-            $again = ashwa_fetch("SELECT * FROM `{$t}` WHERE LOWER(email)=? LIMIT 1", [$email]);
-            if ($again) {
-                return $again;
-            }
-        }
-        if ($phone) {
-            $again = ashwa_fetch("SELECT * FROM `{$t}` WHERE phone=? LIMIT 1", [$phone]);
-            if ($again) {
-                return $again;
-            }
-        }
-        error_log('[ashwa] find_or_create_customer: ' . $e->getMessage());
-        return null;
-    }
-    $id = (int)ashwa_insert_id();
-    return ashwa_fetch("SELECT * FROM `{$t}` WHERE id=?", [$id]);
+}
+
+function ashwa_invoice_signature(string $orderNo, int $expires): string
+{
+    return hash_hmac('sha256', "invoice\n" . $orderNo . "\n" . $expires, ASHWA_AUTH_KEY);
 }
 
 function ashwa_token_hash(string $code): string
@@ -416,7 +360,10 @@ function ashwa_consume_token(string $kind, string $target, string $code): ?array
     if (!$row) {
         return null;
     }
-    ashwa_exec("UPDATE `{$t}` SET attempts=attempts+1 WHERE id=? AND attempts<5 AND used_at IS NULL", [(int)$row['id']]);
+    $claimed = ashwa_exec("UPDATE `{$t}` SET attempts=attempts+1 WHERE id=? AND attempts<5 AND used_at IS NULL AND expires_at>NOW()", [(int)$row['id']]);
+    if (!$claimed) {
+        return null;
+    }
     if (!hash_equals((string)$row['code_hash'], ashwa_token_hash($code))) {
         return null;
     }

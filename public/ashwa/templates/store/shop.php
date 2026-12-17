@@ -1,3 +1,3 @@
 <?php
 declare(strict_types=1);
-require ASHWA_ROOT . '/themes/vega/archive-product.php';
+require ashwa_theme_file('archive-product.php') ?? throw new RuntimeException('No installed theme provides archive-product.php.');

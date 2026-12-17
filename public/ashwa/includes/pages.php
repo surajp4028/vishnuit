@@ -24,7 +24,7 @@ function ashwa_page_template_choices(): array
         'default' => 'Theme default',
         'full_width' => 'Full width',
     ];
-    $slug = function_exists('ashwa_active_theme') ? ashwa_active_theme() : 'vega';
+    $slug = function_exists('ashwa_active_theme') ? ashwa_active_theme() : ASHWA_DEFAULT_THEME;
     $meta = function_exists('ashwa_theme_metadata') ? ashwa_theme_metadata($slug) : null;
     $fromTheme = is_array($meta) ? ($meta['page_templates'] ?? null) : null;
     if (!is_array($fromTheme) || !$fromTheme) {
@@ -82,7 +82,7 @@ function ashwa_page_editor_locked(array $page): bool
     if (function_exists('ashwa_builder_is') && ashwa_builder_is((string)($page['content'] ?? ''))) {
         return false;
     }
-    if ((string)ashwa_option('vega_builder_home', '') === '1') {
+    if ((string)ashwa_option('builder_home', '') === '1') {
         return false;
     }
     return function_exists('ashwa_theme_supports') && ashwa_theme_supports('coded_front');
@@ -465,25 +465,37 @@ function ashwa_page_expand_shortcodes(string $html, ?array $store = null): strin
     if (str_contains($html, '[contact_cards]')) {
         ob_start();
         $c = $store['contact'] ?? [];
-        echo '<div class="grid gap-3 sm:grid-cols-2">';
+        // Indian numbers read better grouped: +91 98765 43210.
+        $fmtPhone = static function (string $v): string {
+            $d = preg_replace('/\D/', '', $v) ?? '';
+            if (strlen($d) === 12 && str_starts_with($d, '91')) return '+91 ' . substr($d, 2, 5) . ' ' . substr($d, 7);
+            if (strlen($d) === 10) return '+91 ' . substr($d, 0, 5) . ' ' . substr($d, 5);
+            return $v;
+        };
+        echo '<div class="ashwa-contact-cards">';
         foreach ([
-            ['phone', 'Phone', 'tel:'],
-            ['email', 'Email', 'mailto:'],
-            ['whatsapp', 'WhatsApp', 'https://wa.me/'],
-            ['address', 'Address', ''],
-        ] as [$k, $lab, $prefix]) {
+            ['whatsapp', 'WhatsApp', 'message-circle', 'Chat with us'],
+            ['phone', 'Call', 'phone', 'Mon–Sat, 10am–7pm'],
+            ['email', 'Email', 'mail', 'Reply within a day'],
+            ['address', 'Visit', 'map-pin', 'Get directions'],
+        ] as [$k, $lab, $icon, $hint]) {
             $v = trim((string)($c[$k] ?? ''));
             if ($v === '') {
                 continue;
             }
-            $href = $prefix === 'https://wa.me/' ? $prefix . preg_replace('/\D/', '', $v) : ($prefix ? $prefix . $v : '');
-            echo '<div class="rounded-2xl border border-border p-4"><p class="text-xs font-bold tracking-widest text-muted uppercase">' . e($lab) . '</p>';
-            if ($href !== '') {
-                echo '<a class="mt-1 block font-semibold" href="' . e($href) . '">' . e($v) . '</a>';
-            } else {
-                echo '<p class="mt-1 font-semibold whitespace-pre-line">' . e($v) . '</p>';
-            }
-            echo '</div>';
+            $digits = preg_replace('/\D/', '', $v) ?? '';
+            [$href, $shown] = match ($k) {
+                'whatsapp' => ['https://wa.me/' . (strlen($digits) === 10 ? '91' . $digits : $digits), $fmtPhone($v)],
+                'phone' => ['tel:+' . (strlen($digits) === 10 ? '91' . $digits : $digits), $fmtPhone($v)],
+                'email' => ['mailto:' . $v, $v],
+                default => ['https://www.google.com/maps/search/' . rawurlencode($v), $v],
+            };
+            $ext = str_starts_with($href, 'http') ? ' target="_blank" rel="noopener noreferrer"' : '';
+            echo '<a class="ashwa-contact-card" href="' . e($href) . '"' . $ext . '>'
+                . '<span class="ashwa-contact-icon">' . ashwa_icon($icon, 'size-[18px]') . '</span>'
+                . '<span class="ashwa-contact-text"><span class="ashwa-contact-label">' . e($lab) . '</span>'
+                . '<span class="ashwa-contact-value">' . e($shown) . '</span>'
+                . '<span class="ashwa-contact-hint">' . e($hint) . ' →</span></span></a>';
         }
         echo '</div>';
         $html = str_replace('[contact_cards]', (string)ob_get_clean(), $html);

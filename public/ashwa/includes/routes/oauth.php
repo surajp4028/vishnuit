@@ -98,11 +98,14 @@ if ($step === 'callback') {
     if (!$issOk || ($payload['aud'] ?? '') !== $creds['client_id'] || empty($payload['sub']) || (($payload['exp'] ?? 0) * 1000) < (int)(microtime(true) * 1000)) {
         $failPath('google');
     }
-    if (empty($payload['email']) || empty($payload['email_verified'])) {
+    if (empty($payload['email']) || !in_array($payload['email_verified'] ?? false, [true, 'true'], true)) {
         $failPath('google_email');
     }
 
     $roleHint = ($saved['role'] ?? 'customer') === 'seller' ? 'seller' : 'customer';
+    if (!str_ends_with(strtolower((string)$payload['email']), '@gmail.com') && empty($payload['hd'])) {
+        ashwa_redirect(ashwa_url('forgot-password'));
+    }
     $r = ashwa_login_with_google([
         'sub' => (string)$payload['sub'],
         'email' => (string)$payload['email'],
@@ -110,6 +113,9 @@ if ($step === 'callback') {
         'picture' => (string)($payload['picture'] ?? ''),
     ], $roleHint);
     if (!$r['ok']) {
+        if ($r['error'] === 'verify_password') {
+            ashwa_redirect(ashwa_url('forgot-password'));
+        }
         $failPath($r['error']);
     }
 
@@ -117,7 +123,7 @@ if ($step === 'callback') {
     if (str_starts_with($next, 'http')) {
         ashwa_redirect($next);
     }
-    ashwa_redirect(ashwa_base_url() . $next);
+    ashwa_redirect($next);
 }
 
 http_response_code(404);

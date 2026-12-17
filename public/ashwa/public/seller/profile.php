@@ -72,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($row && !empty($row['password_hash']) && !ashwa_verify_password($current, (string)$row['password_hash'])) {
             ashwa_flash('error', 'Current password is wrong.');
         } else {
-            ashwa_exec("UPDATE `{$ut}` SET password_hash=? WHERE id=?", [ashwa_hash_password($next), $uid]);
+            ashwa_exec("UPDATE `{$ut}` SET password_hash=?, session_ver=session_ver+1 WHERE id=?", [ashwa_hash_password($next), $uid]);
             ashwa_flash('ok', 'Password changed. Use it next time you sign in.');
         }
         ashwa_redirect(ashwa_url('seller/profile.php#security'));
@@ -321,7 +321,7 @@ ob_start();
         </ul>
         <div class="mt-4 flex flex-wrap gap-2">
           <a href="<?= e(ashwa_url('seller/settings.php')) ?>" class="ashwa-profile-chip"><?= ashwa_icon('settings', 'size-3.5') ?> Store settings</a>
-          <a href="<?= e(ashwa_url('seller/logout.php')) ?>" class="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-700"><?= ashwa_icon('log-out', 'size-3.5') ?> Log out</a>
+          <form method="post" action="<?= e(ashwa_url('seller/logout.php')) ?>"><?= ashwa_csrf_field() ?><button type="submit" class="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-700"><?= ashwa_icon('log-out', 'size-3.5') ?> Log out</button></form>
         </div>
       </aside>
     </div>

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
-ashwa_require_seller();
+ashwa_require_owner();
 
 $card = ashwa_ui_card_sm();
 $input = ashwa_ui_input_sm();

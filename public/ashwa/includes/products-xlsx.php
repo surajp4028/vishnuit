@@ -1038,6 +1038,7 @@ function ashwa_products_xlsx_import(array $rows): array
                 }
                 $images[] = $norm;
             }
+            $images = ashwa_image_keys($images); // pictures only: a PDF or zip here belongs in the digital file
             $videoRaw = ashwa_str($get($row, $col['video']), 255);
             $video = $videoRaw !== '' ? (ashwa_xlsx_normalize_upload_ref($videoRaw) ?: null) : null;
             if ($video && preg_match('#^https?://#i', $video)) {

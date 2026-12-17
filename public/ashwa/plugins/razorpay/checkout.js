@@ -36,12 +36,16 @@ window.AshwaGateway = function (job) {
         var base = (window.ASHWA_BASE || '').replace(/\/$/, '');
         fetch(base + '/api/verify', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': gateway.csrf || window.ASHWA_CSRF || '' },
           credentials: 'same-origin',
           body: JSON.stringify(res)
         }).then(function (vr) { return vr.json().catch(function () { return {}; }); })
           .catch(function () { return {}; })
           .then(function (verified) {
+            if (!verified.ok) {
+              fail(verified.error || 'Payment confirmation is pending. Check your order before paying again.');
+              return;
+            }
             if (typeof job.showDone === 'function') {
               job.showDone(job.orderNo, job.total, job.method, {
                 downloads: verified.downloads || [],
@@ -52,14 +56,7 @@ window.AshwaGateway = function (job) {
       },
       modal: {
         ondismiss: function () {
-          var base = (window.ASHWA_BASE || '').replace(/\/$/, '');
-          fetch(base + '/api/verify', {
-            method: 'DELETE',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({ razorpay_order_id: gateway.orderId })
-          }).catch(function () {});
-          fail("Payment was not completed, so the order wasn't placed. You can try again or choose another payment method.");
+          fail("Payment confirmation is pending. Check the order before paying again.");
         }
       }
     });

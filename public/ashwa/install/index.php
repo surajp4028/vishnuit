@@ -21,11 +21,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 
 $configPath = ASHWA_ROOT . '/config/ashwa-config.php';
 $alreadyInstalled = is_file($configPath);
-$forceReinstall = isset($_GET['force']) && (string)$_GET['force'] === '1';
-
-// Soft gate: show “already installed” page instead of a hard bounce,
-// so sellers know how to reinstall without hunting for config files.
-if ($alreadyInstalled && !$forceReinstall) {
+if ($alreadyInstalled) {
     $assetBase = $viaRewrite ? '../assets' : '../public/assets';
     $storeHref = $viaRewrite ? '../' : '../public/';
     $sellerHref = $viaRewrite ? '../seller/login.php' : '../public/seller/login.php';
@@ -58,20 +54,11 @@ if ($alreadyInstalled && !$forceReinstall) {
     <div class="mx-auto w-full max-w-lg">
       <p class="text-[11px] font-semibold tracking-[0.22em] text-muted uppercase">Already set up</p>
       <h1 class="mt-2 font-display text-[2rem] font-extrabold tracking-tight sm:text-[2.35rem]">Ashwa is already installed</h1>
-      <p class="mt-3 text-[15px] leading-relaxed text-muted">This copy already has a config file. Open the store, or run the installer again if you need a fresh setup.</p>
-      <div class="mt-8 space-y-3 rounded-2xl border border-border/70 bg-white/70 p-5 shadow-[0_20px_60px_-40px_rgba(15,23,42,.35)] backdrop-blur">
-        <p class="text-sm font-semibold text-foreground">How to reinstall</p>
-        <ol class="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-muted">
-          <li>Click <span class="font-medium text-foreground">Reinstall Ashwa</span> below — it opens the same wizard with <code class="rounded bg-foreground/[.06] px-1.5 py-0.5 text-[12px]">?force=1</code>.</li>
-          <li>Enter database details again (same DB is fine; tables are upserted).</li>
-          <li>Set site URL + admin email/password — existing admin email is promoted/updated.</li>
-        </ol>
-        <p class="text-[12px] leading-relaxed text-muted">Manual option: delete or rename <code class="rounded bg-foreground/[.06] px-1.5 py-0.5 text-[12px]">config/ashwa-config.php</code>, then open <code class="rounded bg-foreground/[.06] px-1.5 py-0.5 text-[12px]">/install/</code> again.</p>
-      </div>
+      <p class="mt-3 text-[15px] leading-relaxed text-muted">Setup is locked. The hosting administrator must move the existing configuration before starting a fresh installation.</p>
       <div class="mt-6 flex flex-wrap gap-3">
         <a href="<?= htmlspecialchars($storeHref, ENT_QUOTES) ?>" class="inline-flex items-center justify-center rounded-pill bg-foreground px-5 py-2.5 text-sm font-semibold text-background transition hover:opacity-90">Open storefront</a>
         <a href="<?= htmlspecialchars($sellerHref, ENT_QUOTES) ?>" class="inline-flex items-center justify-center rounded-pill border border-border bg-white px-5 py-2.5 text-sm font-semibold transition hover:bg-foreground/[.03]">Seller login</a>
-        <a href="?force=1" class="inline-flex items-center justify-center rounded-pill border border-blue-200 bg-blue-50 px-5 py-2.5 text-sm font-semibold text-blue-700 transition hover:bg-blue-100">Reinstall Ashwa</a>
+
       </div>
     </div>
   </section>
@@ -81,17 +68,11 @@ if ($alreadyInstalled && !$forceReinstall) {
     exit;
 }
 
-if ($forceReinstall) {
-    // Fresh wizard session when forcing a reinstall over an existing config.
-    $_SESSION['install_step'] = 'welcome';
-    unset($_SESSION['install_db'], $_SESSION['install_site']);
-}
-
 $step = $_SESSION['install_step'] ?? 'welcome';
 $error = null;
 $okMsg = null;
 
-/** Create install folders world-writable so the web PHP user (often `daemon`/`www-data`) can save media. */
+/** Create missing directories with scoped permissions. */
 function install_prepare_dirs(): array
 {
     $notes = [];
@@ -101,36 +82,8 @@ function install_prepare_dirs(): array
         'public/uploads' => ASHWA_ROOT . '/public/uploads',
     ];
     foreach ($dirs as $label => $dir) {
-        if (!is_dir($dir)) {
-            if (@mkdir($dir, 0777, true)) {
-                @chmod($dir, 0777);
-                $notes[] = "Created {$label}/";
-            } else {
-                $notes[] = "Could not create {$label}/";
-            }
-        }
-        if (is_dir($dir) && !is_writable($dir)) {
-            @chmod($dir, 0777);
-        }
-        // Apache often can't chmod a 755 folder it doesn't own — rebuild an empty uploads/ instead.
-        if ($label === 'public/uploads' && is_dir($dir) && !is_writable($dir)) {
-            $items = @scandir($dir) ?: [];
-            $onlyKeep = array_values(array_filter($items, static fn($n) => $n !== '.' && $n !== '..' && $n !== '.gitkeep' && $n !== '.htaccess'));
-            if ($onlyKeep === []) {
-                $tmp = $dir . '.ashwa-new';
-                @mkdir($tmp, 0777, true);
-                @chmod($tmp, 0777);
-                if (is_writable($tmp)) {
-                    @rename($dir, $dir . '.ashwa-old');
-                    @rename($tmp, $dir);
-                    @chmod($dir, 0777);
-                    ashwa_rrmdir_safe($dir . '.ashwa-old');
-                    $notes[] = 'Reset public/uploads/ for the web server';
-                }
-            }
-        }
-        if (is_dir($dir) && is_writable($dir)) {
-            @chmod($dir, 0777);
+        if (!is_dir($dir) && !mkdir($dir, $label === 'public/uploads' ? 0755 : 0700, true)) {
+            $notes[] = "Could not create {$label}/";
         }
     }
     $deny = ASHWA_ROOT . '/public/uploads/.htaccess';
@@ -140,21 +93,6 @@ function install_prepare_dirs(): array
     }
     @file_put_contents(ASHWA_ROOT . '/public/uploads/.gitkeep', '');
     return $notes;
-}
-
-function ashwa_rrmdir_safe(string $dir): void
-{
-    if (!is_dir($dir)) {
-        return;
-    }
-    foreach (scandir($dir) ?: [] as $n) {
-        if ($n === '.' || $n === '..') {
-            continue;
-        }
-        $p = $dir . '/' . $n;
-        is_dir($p) ? ashwa_rrmdir_safe($p) : @unlink($p);
-    }
-    @rmdir($dir);
 }
 
 function install_req_checks(): array
@@ -168,10 +106,10 @@ function install_req_checks(): array
     $checks[] = ['label' => 'Fileinfo', 'ok' => extension_loaded('fileinfo'), 'detail' => extension_loaded('fileinfo') ? 'Ready' : 'Needed for upload validation'];
     $writableConfig = is_dir(ASHWA_ROOT . '/config') && is_writable(ASHWA_ROOT . '/config');
     $writableUploads = is_dir(ASHWA_ROOT . '/public/uploads') && is_writable(ASHWA_ROOT . '/public/uploads');
-    $checks[] = ['label' => 'config/ writable', 'ok' => $writableConfig, 'detail' => $writableConfig ? 'Can write ashwa-config.php' : 'Make config/ writable (chmod 777 config)'];
+    $checks[] = ['label' => 'config/ writable', 'ok' => $writableConfig, 'detail' => $writableConfig ? 'Can write ashwa-config.php' : 'Make config/ writable for the PHP service account'];
     $uploadDetail = $writableUploads
         ? 'Media uploads ready — opened automatically for the web server'
-        : 'Make public/uploads writable (chmod 777 public/uploads)';
+        : 'Make public/uploads writable for the PHP service account';
     if ($notes) {
         $uploadDetail .= ' · ' . implode(' ', $notes);
     }
@@ -199,7 +137,82 @@ function install_pdo(array $db, ?string $dbname = null): PDO
     if ($dbname) {
         $dsn .= ';dbname=' . $dbname;
     }
-    return new PDO($dsn, $db['user'], $db['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    return new PDO($dsn, $db['user'], $db['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 3]);
+}
+
+/**
+ * Try the usual local MySQL setups (XAMPP, MAMP, Homebrew, Linux packages, Laragon/WAMP) with the
+ * default root logins. Returns the first one that connects and may create a database, or null.
+ * Only runs on the installer's database step of a store that is not installed yet.
+ */
+function install_detect_db(): ?array
+{
+    $sockets = array_values(array_filter([
+        '/Applications/XAMPP/xamppfiles/var/mysql/mysql.sock',
+        '/Applications/MAMP/tmp/mysql/mysql.sock',
+        '/opt/lampp/var/mysql/mysql.sock',
+        '/tmp/mysql.sock',
+        '/var/run/mysqld/mysqld.sock',
+        '/run/mysqld/mysqld.sock',
+        '/var/lib/mysql/mysql.sock',
+        (string)ini_get('pdo_mysql.default_socket'),
+    ], static fn(string $p): bool => $p !== '' && @file_exists($p)));
+    $targets = [];
+    foreach (array_unique($sockets) as $sock) {
+        $targets[] = ['host' => '127.0.0.1', 'port' => '3306', 'socket' => $sock];
+    }
+    foreach (['3306', '3307', '8889'] as $port) {
+        $targets[] = ['host' => '127.0.0.1', 'port' => $port, 'socket' => ''];
+    }
+    $logins = [['root', ''], ['root', 'root']];
+    $started = microtime(true);
+    foreach ($targets as $t) {
+        foreach ($logins as [$user, $pass]) {
+            if (microtime(true) - $started > 8) {
+                return null; // never keep the page waiting
+            }
+            $db = $t + ['name' => 'ashwa', 'user' => $user, 'pass' => $pass];
+            try {
+                $pdo = install_pdo($db);
+                $pdo->query('SELECT 1');
+                // Never install on top of another store: pick the first name without Ashwa tables.
+                try {
+                    $grants = implode("\n", $pdo->query('SHOW GRANTS')->fetchAll(PDO::FETCH_COLUMN));
+                    $canCreate = (bool)preg_match('/GRANT (ALL PRIVILEGES|.*CREATE.*) ON \*\.\*/i', $grants);
+                } catch (Throwable) {
+                    $canCreate = true; // grants unreadable (e.g. --skip-grant-tables); "Use this" checks CREATE for real
+                }
+                $exists = false;
+                $picked = null;
+                foreach (['ashwa', 'ashwa_2', 'ashwa_3', 'ashwa_4', 'ashwa_5'] as $name) {
+                    $has = (bool)$pdo->query('SHOW DATABASES LIKE ' . $pdo->quote($name))->fetchColumn();
+                    if ($has) {
+                        $used = (bool)$pdo->query('SHOW TABLES FROM `' . $name . "` LIKE 'ashwa\\_options'")->fetchColumn();
+                        if ($used) {
+                            continue;
+                        }
+                        $picked = $name;
+                        $exists = true;
+                        break;
+                    }
+                    if ($canCreate) {
+                        $picked = $name;
+                        break;
+                    }
+                }
+                if ($picked === null) {
+                    continue;
+                }
+                $db['name'] = $picked;
+                $db['server'] = (string)$pdo->query('SELECT VERSION()')->fetchColumn();
+                $db['exists'] = $exists;
+                return $db;
+            } catch (Throwable) {
+                // try the next one
+            }
+        }
+    }
+    return null;
 }
 
 function install_write_config(array $db, string $prefix, string $siteUrl, string $authKey): bool
@@ -223,11 +236,14 @@ function install_write_config(array $db, string $prefix, string $siteUrl, string
     $php .= "define('ASHWA_SHOW_DEV_OTP', false);\n";
     $php .= "define('ASHWA_ENV', 'production');\n";
     $target = ASHWA_ROOT . '/config/ashwa-config.php';
-    $ok = file_put_contents($target, $php) !== false;
-    if ($ok) {
-        @chmod($target, 0600);
+    $tmp = tempnam(dirname($target), 'setup-');
+    if ($tmp === false) return false;
+    try {
+        return chmod($tmp, 0600) && file_put_contents($tmp, $php) === strlen($php)
+            && link($tmp, $target);
+    } finally {
+        unlink($tmp);
     }
-    return $ok;
 }
 
 function install_run_schema(PDO $pdo, string $prefix): void
@@ -309,8 +325,9 @@ function install_seed(PDO $pdo, string $prefix, array $site): void
     $put('ashwa_version', ASHWA_VERSION);
     // New install: empty welcome home until they Import demo (never applied on upgrade).
     $put('ashwa_storefront_mode', 'welcome');
-    $put('vega_demo_imported', 'pending');
-    $put('active_theme', 'vega');
+    $put('theme_demo_imported', 'pending');
+    $put('active_theme', defined('ASHWA_DEFAULT_THEME') ? ASHWA_DEFAULT_THEME : 'roar');
+    $put('default_theme_slug_migrated', '1');
 
     $email = strtolower(trim((string)$site['admin_email']));
     $hash = password_hash($site['admin_pass'], PASSWORD_DEFAULT);
@@ -342,6 +359,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['install_step'] = 'database';
                 $step = 'database';
             }
+        } elseif ($action === 'db_auto') {
+            $auto = $_SESSION['install_db_auto'] ?? null;
+            if (is_array($auto)) {
+                $_SESSION['install_db'] = array_intersect_key($auto, array_flip(['host', 'port', 'name', 'user', 'pass', 'socket']));
+                $_SESSION['install_prefix'] = 'ashwa_';
+                try {
+                    $pdo = install_pdo($_SESSION['install_db']);
+                    $pdo->exec('CREATE DATABASE IF NOT EXISTS `' . str_replace('`', '``', (string)$_SESSION['install_db']['name']) . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+                    $_SESSION['install_step'] = 'site';
+                    $step = 'site';
+                } catch (Throwable $e) {
+                    unset($_SESSION['install_db_auto']);
+                    $error = 'Could not use the detected database: ' . $e->getMessage() . ' Enter the details below.';
+                    $step = 'database';
+                }
+            } else {
+                $step = 'database';
+            }
+        } elseif ($action === 'db_redetect') {
+            unset($_SESSION['install_db_auto'], $_SESSION['install_db_probed']);
+            $step = 'database';
         } elseif ($action === 'db_test' || $action === 'db_next') {
             $db = [
                 'host' => trim((string)($_POST['db_host'] ?? '127.0.0.1')),
@@ -467,6 +505,19 @@ $dbPrefill = $_SESSION['install_db'] ?? [
     'socket' => $defaultSocket,
 ];
 $prefixPrefill = $_SESSION['install_prefix'] ?? 'ashwa_';
+// Probe once per session when the database step first opens (or after "Detect again").
+$dbAuto = null;
+if ($step === 'database' && empty($error) && empty($_SESSION['install_db'])) {
+    if (empty($_SESSION['install_db_probed'])) {
+        $_SESSION['install_db_probed'] = 1;
+        $_SESSION['install_db_auto'] = install_detect_db();
+    }
+    $dbAuto = $_SESSION['install_db_auto'] ?? null;
+}
+if ($step === 'database' && is_array($_SESSION['install_db_auto'] ?? null) && empty($_SESSION['install_db'])) {
+    $dbAuto = $_SESSION['install_db_auto'];
+    $dbPrefill = array_intersect_key($dbAuto, $dbPrefill) + $dbPrefill;
+}
 $steps = ['welcome' => 'Welcome', 'requirements' => 'Checks', 'database' => 'Database', 'site' => 'Site', 'done' => 'Ready'];
 $order = array_keys($steps);
 $idx = array_search($step, $order, true);
@@ -579,6 +630,28 @@ install_prepare_dirs();
           </form>
 
         <?php elseif ($step === 'database'): ?>
+          <?php if ($dbAuto): ?>
+            <form method="post" class="rounded-2xl border border-emerald-500/30 bg-emerald-500/[.06] p-5"><?= ashwa_csrf_field() ?>
+              <div class="flex items-start gap-3">
+                <span class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full bg-emerald-500 text-white"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+                <div class="min-w-0">
+                  <p class="font-bold">We found MySQL on this server</p>
+                  <p class="mt-1 text-sm text-muted [overflow-wrap:anywhere]">
+                    <?= $dbAuto['socket'] !== '' ? 'Socket ' . e($dbAuto['socket']) : e($dbAuto['host'] . ':' . $dbAuto['port']) ?>
+                    · user <b><?= e($dbAuto['user']) ?></b><?= $dbAuto['server'] !== '' ? ' · ' . (stripos($dbAuto['server'], 'mariadb') !== false ? 'MariaDB ' : 'MySQL ') . e(strtok($dbAuto['server'], '-')) : '' ?>.
+                    <?= $dbAuto['exists'] ? 'Ashwa will use the empty <b>' . e($dbAuto['name']) . '</b> database.' : 'Ashwa will create a database called <b>' . e($dbAuto['name']) . '</b>.' ?>
+                  </p>
+                </div>
+              </div>
+              <button class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 py-3 text-sm font-semibold text-background transition hover:opacity-90" name="action" value="db_auto" type="submit">Use this and continue →</button>
+            </form>
+            <p class="text-center text-xs font-semibold tracking-widest text-muted uppercase">or enter your own details</p>
+          <?php elseif (empty($_SESSION['install_db']) && !$error): ?>
+            <form method="post" class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-foreground/[.02] px-4 py-3 text-sm"><?= ashwa_csrf_field() ?>
+              <span class="text-muted">No local MySQL with a default login was found. Enter the details from your hosting panel.</span>
+              <button class="font-semibold underline underline-offset-4" name="action" value="db_redetect" type="submit">Detect again</button>
+            </form>
+          <?php endif; ?>
           <form method="post" class="space-y-4"><?= ashwa_csrf_field() ?>
             <div class="grid gap-4 sm:grid-cols-2">
               <div><label class="mb-1.5 block text-[12px] font-semibold text-muted">Database host</label><input class="w-full rounded-xl border border-border bg-background px-4 py-3 text-[15px] outline-none transition focus:border-accent focus:ring-4 focus:ring-[var(--ring)]" name="db_host" value="<?= e($dbPrefill['host']) ?>" required></div>

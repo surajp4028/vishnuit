@@ -8,16 +8,37 @@ $days = [7, 30, 90];
 $d = (int)($_GET['d'] ?? 30);
 if (!in_array($d, $days, true)) $d = 30;
 
-$all = ashwa_fetch_all('SELECT order_no, name, items, subtotal, total, pay_method, pay_status, status, created_at FROM `' . ashwa_table('orders') . '` ORDER BY id DESC LIMIT 5000');
 $from = time() - $d * 86400;
-$orders = array_values(array_filter($all, static function ($o) use ($from) {
-    return ($o['status'] ?? '') !== 'cancelled' && strtotime((string)$o['created_at']) >= $from;
+$fromSql = date('Y-m-d H:i:s', $from);
+try {
+    $all = ashwa_fetch_all(
+        'SELECT order_no, name, items, subtotal, total, pay_method, pay_status, status, created_at, refunds, cod_remitted FROM `'
+        . ashwa_table('orders') . '` WHERE created_at >= ? ORDER BY id DESC',
+        [$fromSql]
+    );
+} catch (Throwable) {
+    $all = ashwa_fetch_all(
+        'SELECT order_no, name, items, subtotal, total, pay_method, pay_status, status, created_at FROM `'
+        . ashwa_table('orders') . '` WHERE created_at >= ? ORDER BY id DESC',
+        [$fromSql]
+    );
+}
+$orders = array_values(array_filter($all, static function ($o) {
+    return ($o['status'] ?? '') !== 'cancelled';
 }));
-$revenue = array_sum(array_map(fn($o) => (float)$o['subtotal'], $orders));
-$collected = array_sum(array_map(
-    fn($o) => in_array($o['pay_status'] ?? '', ['paid', 'verified', 'cod'], true) ? (float)$o['subtotal'] : 0,
+$revenue = array_sum(array_map(fn($o) => (float)$o['total'], $orders));
+$onlineCollected = array_sum(array_map(
+    fn($o) => in_array($o['pay_status'] ?? '', ['paid', 'verified'], true) && ($o['pay_method'] ?? '') !== 'cod'
+        ? (float)$o['total'] : 0,
     $orders
 ));
+$codReceivable = array_sum(array_map(
+    fn($o) => ($o['pay_method'] ?? '') === 'cod' && (string)($o['pay_status'] ?? '') === 'cod'
+        ? max(0, (float)$o['total'] - (float)($o['cod_remitted'] ?? 0)) : 0,
+    $orders
+));
+$codRemitted = array_sum(array_map(fn($o) => (float)($o['cod_remitted'] ?? 0), $orders));
+$collected = $onlineCollected;
 $aov = $orders ? $revenue / count($orders) : 0;
 $cancelled = count(array_filter($all, static function ($o) use ($from) {
     return ($o['status'] ?? '') === 'cancelled' && strtotime((string)$o['created_at']) >= $from;
@@ -74,10 +95,10 @@ ob_start();
 
   <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
     <?php foreach ([
-      ['Sales', ashwa_rupee($revenue)],
-      ['Payment received', ashwa_rupee($collected)],
-      ['Orders', (string)count($orders)],
-      ['Avg. order', ashwa_rupee($aov)],
+      ['Order value', ashwa_rupee($revenue)],
+      ['Online collected', ashwa_rupee($onlineCollected)],
+      ['COD receivable', ashwa_rupee($codReceivable)],
+      ['COD remitted', ashwa_rupee($codRemitted)],
     ] as [$l, $v]): ?>
       <div class="<?= e($card) ?> p-4 md:p-5">
         <p class="text-xs font-medium text-muted"><?= e($l) ?></p>

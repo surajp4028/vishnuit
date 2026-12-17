@@ -62,9 +62,16 @@ function ashwa_media_unlink_sizes(array $row): void
 }
 
 /** Write thumbnail, medium, and large next to the original. Returns JSON or null. */
+function ashwa_image_fits_budget(string $file): bool
+{
+    $size = @getimagesize($file);
+    return is_array($size) && $size[0] > 0 && $size[1] > 0
+        && $size[0] <= 8192 && $size[1] <= 8192 && $size[0] * $size[1] <= 12000000;
+}
+
 function ashwa_media_write_sizes(string $full, string $rel, string $mime): ?string
 {
-    if (!function_exists('imagecreatetruecolor') || !is_file($full) || ashwa_media_is_derived($rel)) {
+    if (!function_exists('imagecreatetruecolor') || !is_file($full) || ashwa_media_is_derived($rel) || !ashwa_image_fits_budget($full)) {
         return null;
     }
     $src = match ($mime) {
@@ -212,6 +219,9 @@ function ashwa_handle_upload(array $file, string $kind = 'product'): array
         }
     }
 
+    if (($kind === 'avatar' && !isset($allowedImg[$mime])) || (isset($allowedImg[$mime]) && !ashwa_image_fits_budget($file['tmp_name']))) {
+        return ['ok' => false, 'error' => 'Choose an image under 12 megapixels and 8192 pixels per side.'];
+    }
     $isVideo = ($kind === 'video') || isset($allowedVid[$mime]);
     $isDoc = ($kind === 'document') || (!$isVideo && isset($allowedDoc[$mime]));
     if ($isVideo) {
@@ -369,7 +379,7 @@ function ashwa_media_replace(int $id, array $file): array
         'image/webp' => 'webp',
         'image/gif' => 'gif',
     ];
-    if (!isset($allowed[$mime])) {
+    if (!isset($allowed[$mime]) || !ashwa_image_fits_budget($file['tmp_name'])) {
         return ['ok' => false, 'error' => 'Only JPG, PNG, WEBP or GIF images are allowed.'];
     }
     $path = (string)$row['path'];

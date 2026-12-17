@@ -7,7 +7,33 @@ declare(strict_types=1);
  * store_appearance_header, store_appearance_footer.
  */
 
+/**
+ * Menu locations. A theme declares its own in theme.json, like register_nav_menus():
+ *   "menus": { "primary": "Main menu", "footer_1": { "label": "Footer links", "hint": "…" } }
+ * Plugins can add or rename through the ashwa_menu_locations filter. Without a declaration the
+ * classic five locations are offered, so older themes keep working.
+ */
 function ashwa_appearance_locations_meta(): array
+{
+    $declared = [];
+    if (function_exists('ashwa_theme_metadata') && function_exists('ashwa_active_theme')) {
+        foreach ((array)(ashwa_theme_metadata(ashwa_active_theme())['menus'] ?? []) as $key => $row) {
+            if (!is_string($key) || !preg_match('/^[a-z][a-z0-9_]{0,30}$/D', $key)) {
+                continue;
+            }
+            $label = is_array($row) ? (string)($row['label'] ?? $key) : (string)$row;
+            $declared[$key] = [
+                'label' => ashwa_str($label !== '' ? $label : $key, 60),
+                'hint' => ashwa_str(is_array($row) ? (string)($row['hint'] ?? '') : '', 120),
+            ];
+        }
+    }
+    $locations = $declared ?: ashwa_appearance_classic_locations();
+    $filtered = function_exists('ashwa_apply_filters') ? ashwa_apply_filters('ashwa_menu_locations', $locations) : $locations;
+    return is_array($filtered) && $filtered ? $filtered : $locations;
+}
+
+function ashwa_appearance_classic_locations(): array
 {
     return [
         'primary' => ['label' => 'Primary Menu', 'hint' => 'Main top navigation bar'],
@@ -492,7 +518,8 @@ function ashwa_appearance_menu(string $id): ?array
 function ashwa_appearance_locations(): array
 {
     $raw = ashwa_option('store_appearance_locations', null);
-    $d = ashwa_appearance_default_locations();
+    // Classic defaults plus any location the active theme declares (empty until a menu is assigned).
+    $d = ashwa_appearance_default_locations() + array_fill_keys(array_keys(ashwa_appearance_locations_meta()), null);
     if (!is_array($raw)) {
         ashwa_option_set('store_appearance_locations', $d);
         return $d;
@@ -507,8 +534,9 @@ function ashwa_appearance_locations(): array
 
 function ashwa_appearance_save_locations(array $locs): void
 {
-    $d = ashwa_appearance_default_locations();
-    $out = [];
+    $d = ashwa_appearance_default_locations() + array_fill_keys(array_keys(ashwa_appearance_locations_meta()), null);
+    // Keep assignments for locations another theme declared, so switching back restores them.
+    $out = array_filter((array)ashwa_option('store_appearance_locations', []), static fn($v, $k) => is_string($k) && !array_key_exists($k, $d), ARRAY_FILTER_USE_BOTH);
     $menuIds = array_column(ashwa_appearance_menus(), 'id');
     foreach ($d as $k => $_) {
         $val = $locs[$k] ?? null;
@@ -814,7 +842,7 @@ function ashwa_appearance_item_href(array $item): string
     if ($url === '' || $url === '/') {
         return ashwa_url();
     }
-    if (preg_match('#^(https?://|mailto:|tel:|#)#i', $url)) {
+    if (preg_match('~^(https?://|mailto:|tel:|#)~i', $url)) {
         return $url;
     }
     return ashwa_url(ltrim($url, '/'));
@@ -827,7 +855,7 @@ function ashwa_appearance_item_active(array $item, string $path): bool
     if ($url === '' || $url === '/') {
         return $path === '';
     }
-    if (preg_match('#^(https?://|mailto:|tel:|#)#i', $url)) {
+    if (preg_match('~^(https?://|mailto:|tel:|#)~i', $url)) {
         return false;
     }
     $p = parse_url($url, PHP_URL_PATH);

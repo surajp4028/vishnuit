@@ -4,7 +4,8 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { exec, query, queryOne } from "./db";
-import { deleteObject, putObject, s3Configured, signedUrl } from "./s3";
+import { deleteObject, getObjectBytes, putObject, s3Configured, signedUrl } from "./s3";
+import { signPackage } from "./ashwa-signing";
 
 /*
  * Ashwa (self-hosted PHP store) releases.
@@ -123,10 +124,17 @@ export async function deleteRelease(r: AshwaRelease): Promise<{ ok: boolean; err
   return res;
 }
 
-/** Where to send a downloader: a short-lived S3 link, or the bytes themselves for local files. */
-export async function releaseFile(r: AshwaRelease): Promise<{ redirect: string } | { body: Buffer }> {
+/**
+ * Where to send a downloader: a short-lived S3 link, or the bytes themselves.
+ * Ashwa's updater only follows redirects to the update host, so `direct` streams S3 bytes too.
+ */
+export async function releaseFile(r: AshwaRelease, opts?: { direct?: boolean }): Promise<{ redirect: string } | { body: Buffer } | null> {
   await exec("UPDATE ashwa_releases SET downloads=downloads+1 WHERE id=?", [r.id]).catch(() => {});
-  if (r.storage === "s3") return { redirect: await signedUrl(r.file_key, 600, DOWNLOAD_NAME, "attachment") };
+  if (r.storage === "s3") {
+    if (!opts?.direct) return { redirect: await signedUrl(r.file_key, 600, DOWNLOAD_NAME, "attachment") };
+    const body = await getObjectBytes(r.file_key);
+    return body ? { body } : null;
+  }
   return { body: await readFile(path.join(LOCAL_DIR, r.file_key)) };
 }
 
@@ -142,6 +150,7 @@ export function publicJson(r: AshwaRelease, origin: string) {
     released_at: r.created_at, latest: Boolean(Number(r.is_latest)), download_url: download, zip_url: download,
     auto_update: Boolean(Number(r.auto_update ?? 0)),
     scheduled_at: scheduled,
+    signature: signPackage("release", "ashwa", r.version, r.sha256, Number(r.size)),
   };
 }
 

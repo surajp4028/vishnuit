@@ -81,7 +81,15 @@ function ashwa_fleet_heartbeat(bool $force = false, ?string $status = null, ?str
         $out['error'] = 'PHP curl extension is missing.';
         return $out;
     }
-    $ch = curl_init(ashwa_fleet_url());
+    $url = ashwa_fleet_url();
+    $parts = parse_url($url);
+    if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])
+        || (($parts['scheme'] ?? '') !== 'https' && !(($parts['scheme'] ?? '') === 'http'
+            && in_array($parts['host'] ?? '', ['localhost', '127.0.0.1'], true)))) {
+        $out['error'] = 'Configure an HTTPS fleet endpoint.';
+        return $out;
+    }
+    $ch = curl_init($url);
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
         CURLOPT_HTTPHEADER => [
@@ -94,7 +102,8 @@ function ashwa_fleet_heartbeat(bool $force = false, ?string $status = null, ?str
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_CONNECTTIMEOUT => 4,
         CURLOPT_TIMEOUT => 10,
-        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP,
     ]);
     $raw = curl_exec($ch);
     $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
@@ -107,23 +116,7 @@ function ashwa_fleet_heartbeat(bool $force = false, ?string $status = null, ?str
             $out['pending'] = is_array($j['pending'] ?? null) ? $j['pending'] : null;
             $out['latest'] = is_array($j['latest'] ?? null) ? $j['latest'] : null;
             $out['created'] = !empty($j['created']);
-            // Mirror latest into update_check cache so Tools UI stays in sync
-            if (is_array($out['latest']) && preg_match('/^\d+\.\d+\.\d+$/', (string)($out['latest']['version'] ?? ''))) {
-                ashwa_option_set('update_check', [
-                    'checked_at' => time(),
-                    'ok' => true,
-                    'latest' => [
-                        'version' => (string)$out['latest']['version'],
-                        'changelog' => (string)($out['latest']['changelog'] ?? ''),
-                        'sha256' => (string)($out['latest']['sha256'] ?? ''),
-                        'min_php' => (string)($out['latest']['min_php'] ?? '8.1'),
-                        'size' => (int)($out['latest']['size'] ?? 0),
-                        'released_at' => (string)($out['latest']['released_at'] ?? ''),
-                        'download_url' => (string)($out['latest']['download_url'] ?? $out['latest']['zip_url'] ?? ''),
-                    ],
-                    'error' => null,
-                ], false);
-            }
+            // The updater independently verifies release metadata before downloading.
         } else {
             $out['error'] = is_array($j) ? (string)($j['error'] ?? 'Bad fleet response') : 'Bad fleet response';
         }
@@ -190,30 +183,18 @@ function ashwa_update_run_silent(): array
 /** Fire-and-forget POST to our own fleet update endpoint (does not block seller UI). */
 function ashwa_fleet_trigger_local_update(): void
 {
-    $url = ashwa_fleet_endpoint_url();
-    $token = ashwa_fleet_token();
-    $body = json_encode(['force' => true, 'source' => 'heartbeat'], JSON_UNESCAPED_SLASHES);
-    // Mark so we don't stampede
     ashwa_option_set('fleet_trigger_at', time(), false);
-    if (!function_exists('curl_init')) {
-        return;
-    }
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_HTTPHEADER => [
-            'Content-Type: application/json',
-            'Accept: application/json',
-            'Authorization: Bearer ' . $token,
-        ],
-        CURLOPT_POSTFIELDS => $body,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 1,
-        CURLOPT_TIMEOUT => 1, // detach quickly; the update request keeps running on the server
-        CURLOPT_NOSIGNAL => 1,
-    ]);
-    @curl_exec($ch);
-    @curl_close($ch);
+    register_shutdown_function(static function (): void {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+        if (!ashwa_update_state() && !ashwa_maintenance_active()) {
+            ashwa_update_run_silent();
+        }
+    });
 }
 
 /** Heartbeat + queue due auto-update (throttled). Safe to call from seller layout. */

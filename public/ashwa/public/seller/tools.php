@@ -3,7 +3,7 @@ declare(strict_types=1);
 // Update steps must keep working while the storefront shows the maintenance page.
 define('ASHWA_UPDATER', true);
 require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
-ashwa_require_seller();
+ashwa_require_owner();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     ashwa_require_csrf();

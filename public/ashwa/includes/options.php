@@ -56,6 +56,13 @@ function ashwa_option_set(string $name, mixed $value, bool $autoload = true): vo
     }
 }
 
+function ashwa_option_delete(string $name): void
+{
+    ashwa_exec('DELETE FROM `' . ashwa_table('options') . '` WHERE option_name = ?', [$name]);
+    $cache = &ashwa_option_cache();
+    unset($cache[$name]);
+}
+
 function ashwa_store_settings(): array
 {
     return [

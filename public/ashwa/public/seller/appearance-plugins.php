@@ -8,7 +8,18 @@ $q = ashwa_str($_GET['q'] ?? '', 80);
 $cat = ashwa_str($_GET['cat'] ?? 'all', 40);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    ashwa_require_owner();
     ashwa_require_csrf();
+    if (($_POST['action'] ?? '') === 'catalog_install') {
+        $result = ashwa_install_catalog_item('plugin', ashwa_str($_POST['slug'] ?? '', 40));
+        ashwa_flash($result['ok'] ? 'ok' : 'error', $result['ok'] ? (!empty($result['updated']) ? 'Plugin updated. Previous copy kept for rollback.' : 'Package installed.') : $result['error']);
+        ashwa_redirect(ashwa_url('seller/appearance-plugins.php'));
+    }
+    if (($_POST['action'] ?? '') === 'rollback') {
+        $result = ashwa_plugin_rollback(ashwa_str($_POST['slug'] ?? '', 40));
+        ashwa_flash($result['ok'] ? 'ok' : 'error', $result['ok'] ? 'Previous plugin version restored.' : $result['error']);
+        ashwa_redirect(ashwa_url('seller/appearance-plugins.php'));
+    }
     $action = ashwa_str($_POST['action'] ?? '', 20);
     if ($action === 'install') {
         $result = ashwa_plugin_install_upload($_FILES['plugin_zip'] ?? []);
@@ -142,6 +153,7 @@ ob_start();
     </div>
     <div class="ashwa-theme-upload">
       <p>If you have a plugin in a .zip format, you may install it by uploading it here. The zip needs plugin.json with a name, slug, version, and description, plus plugin.php.</p>
+      <p class="mt-2 text-sm text-muted">Will it run on this shop? Ashwa <?= e(ASHWA_VERSION) ?> plus a signed zip or a pinned SHA-256. What changes? The plugin folder and its database row — catalog and orders stay. How do I go back? Re-upload the last zip, or use Restore previous after an update (stored under storage/plugin-rollback). Place a block on the product page with the <code>ashwa_product_extra_html</code> filter — no PHP edit of the theme.</p>
       <form method="post" enctype="multipart/form-data" class="ashwa-theme-drop">
         <?= ashwa_csrf_field() ?>
         <input type="hidden" name="action" value="install">
@@ -215,7 +227,7 @@ ob_start();
                   <?php elseif ($coming || (string)($pl['zip_url'] ?? '') === ''): ?>
                     <button type="button" class="ashwa-theme-install" disabled>Coming soon</button>
                   <?php else: ?>
-                    <a class="ashwa-theme-install" href="<?= e((string)$pl['zip_url']) ?>" target="_blank" rel="noopener">Install</a>
+                    <form method="post"><?= ashwa_csrf_field() ?><input type="hidden" name="action" value="catalog_install"><input type="hidden" name="slug" value="<?= e((string)$pl['slug']) ?>"><button class="ashwa-theme-install" type="submit">Install</button></form>
                   <?php endif; ?>
                 </div>
               </div>
@@ -307,6 +319,9 @@ ob_start();
               <form method="post"><?= ashwa_csrf_field() ?><input type="hidden" name="action" value="activate"><input type="hidden" name="slug" value="<?= e($slug) ?>"><button type="submit"><?= ashwa_icon('check', 'size-3.5') ?> Activate</button></form>
             <?php else: ?>
               <form method="post"><?= ashwa_csrf_field() ?><input type="hidden" name="action" value="deactivate"><input type="hidden" name="slug" value="<?= e($slug) ?>"><button type="submit"><?= ashwa_icon('pause', 'size-3.5') ?> Deactivate</button></form>
+            <?php endif; ?>
+            <?php if (is_dir(ASHWA_ROOT . '/storage/plugin-rollback/' . $slug)): ?>
+              <form method="post"><?= ashwa_csrf_field() ?><input type="hidden" name="action" value="rollback"><input type="hidden" name="slug" value="<?= e($slug) ?>"><button type="submit">Restore previous</button></form>
             <?php endif; ?>
           </div>
         </article>

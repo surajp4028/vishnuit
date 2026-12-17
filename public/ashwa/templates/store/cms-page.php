@@ -1,3 +1,3 @@
 <?php
 declare(strict_types=1);
-require ASHWA_ROOT . '/themes/vega/page.php';
+require ashwa_theme_file('page.php') ?? throw new RuntimeException('No installed theme provides page.php.');

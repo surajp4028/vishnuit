@@ -110,7 +110,7 @@
       if (footer) footer.classList.add('hidden');
       if (empty) empty.hidden = false;
       if (title) title.textContent = 'Save what you love';
-      if (sub) sub.textContent = 'Log in to keep a wishlist across devices.';
+      if (sub) sub.textContent = 'Tap the heart on any product to save it here. Log in to keep the list on other devices.';
       if (cta) {
         cta.textContent = 'Log in';
         cta.href = ((window.ASHWA_BASE || '').replace(/\/$/, '') || '') + '/login?next=' + encodeURIComponent(((window.ASHWA_BASE || '').replace(/\/$/, '') || '') + '/account?tab=wishlist');
@@ -157,6 +157,22 @@
   function loadWish() {
     const base = (window.ASHWA_BASE || '').replace(/\/$/, '');
     const csrf = window.ASHWA_CSRF || '';
+    const guest = window.AshwaWishlist && window.AshwaWishlist.guest && window.AshwaWishlist.guest();
+    if (guest) {
+      const local = (window.AshwaWishlist.items && window.AshwaWishlist.items()) || [];
+      if (!local.length) { wishCache = []; paintWishPane([]); return; }
+      const ids = local.map((p) => p.id).join(',');
+      fetch(base + '/api/wishlist?ids=' + encodeURIComponent(ids), {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      }).then((r) => r.json().then((j) => ({ ok: r.ok, data: j })).catch(() => ({ ok: false, data: {} })))
+        .then((r) => {
+          wishCache = (r.ok && r.data && r.data.products && r.data.products.length) ? r.data.products : local;
+          paintWishPane(wishCache);
+        })
+        .catch(() => { wishCache = local; paintWishPane(local); });
+      return;
+    }
     fetch(base + '/api/wishlist', {
       credentials: 'same-origin',
       headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },

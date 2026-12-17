@@ -363,8 +363,8 @@ function ashwa_storefront_mode(): string
     if (in_array($mode, ['coded', 'welcome', 'builder'], true)) {
         return $mode;
     }
-    if ((string)ashwa_option('vega_builder_home', '') === '1'
-        || (string)ashwa_option('vega_demo_imported', '') === 'imported') {
+    if ((string)ashwa_option('builder_home', '') === '1'
+        || (string)ashwa_option('theme_demo_imported', '') === 'imported') {
         return 'builder';
     }
     // Upgrades / existing shops: never force the welcome screen.
@@ -380,7 +380,7 @@ function ashwa_storefront_mode(): string
         return 'coded';
     }
     // Brand-new empty store waiting on demo.
-    if ((string)ashwa_option('vega_demo_imported', '') === 'pending') {
+    if ((string)ashwa_option('theme_demo_imported', '') === 'pending') {
         return 'welcome';
     }
     return 'coded';
@@ -397,8 +397,12 @@ function ashwa_serve_front(array $store): void
     if ($s['show_on_front'] === 'page') {
         $page = function_exists('ashwa_page_by_id') ? ashwa_page_by_id((int)$s['page_on_front']) : null;
         $builderHome = $mode === 'builder'
-            || ($page && function_exists('ashwa_builder_is') && ashwa_builder_is((string)($page['content'] ?? '')))
-            || (string)ashwa_option('vega_builder_home', '') === '1';
+            || (string)ashwa_option('builder_home', '') === '1'
+            || ($page && function_exists('ashwa_builder_is') && ashwa_builder_is((string)($page['content'] ?? '')));
+        // Welcome never serves Builder home.
+        if ($mode === 'welcome') {
+            $builderHome = false;
+        }
         $codedHome = (string)($page['system_key'] ?? '') === 'home'
             && function_exists('ashwa_theme_supports')
             && ashwa_theme_supports('coded_front')

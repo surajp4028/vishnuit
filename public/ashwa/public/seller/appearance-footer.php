@@ -13,7 +13,7 @@ $btnLight = ashwa_ui_btn_light();
 $store = ashwa_store_settings();
 $menus = ashwa_appearance_menus();
 
-if (!ashwa_theme_supports('appearance_screens')) {
+if (!ashwa_theme_supports('appearance_footer')) {
     $ashwaThemeScreen = 'footer';
     require ASHWA_ROOT . '/templates/partials/theme-owned-screen.php';
     exit;

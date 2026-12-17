@@ -19,7 +19,7 @@ if (!$entity) {
     ashwa_redirect($back);
 }
 
-$doc = ashwa_builder_decode((string)($entity['content'] ?? '')) ?? ['version' => 1, 'fresh' => true, 'nodes' => []];
+$doc = ashwa_builder_working_doc($entity);
 $asset = static function (string $file) : string {
     $path = ASHWA_ROOT . '/public/builder/' . $file;
     $v = is_file($path) ? (string)filemtime($path) : '1';
@@ -40,9 +40,15 @@ $boot = [
     'mode' => 'edit',
     'entityType' => $type,
     'pageId' => $eid,
-    'storageKey' => $type . '-' . $eid,
+    // Bust stale localStorage that still held the 1.1.0 demo Home canvas.
+    'storageKey' => $type . '-' . $eid . '-112',
     'title' => (string)$entity['title'],
     'status' => $status,
+    'hasDraft' => (string)($entity['builder_draft'] ?? '') !== '',
+    'hasRevision' => (static function (array $entity): bool {
+        $revs = json_decode((string)($entity['builder_revisions'] ?? '[]'), true);
+        return is_array($revs) && $revs !== [];
+    })($entity),
     'api' => $api,
     'csrf' => ashwa_csrf_token(),
     'publicUrl' => $publicUrl,
@@ -79,8 +85,19 @@ $kind = $type === 'post' ? 'Post' : 'Page';
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,700;1,9..40,400&family=Inter:wght@300;400;500;600;700;800;900&family=Outfit:wght@400;600;700&family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:ital,wght@0,400;0,600;0,700;1,400&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="<?= e(ashwa_asset('css/vishnuit-tw.css')) ?>">
-  <link rel="stylesheet" href="<?= e(ashwa_asset('css/ashwa-extras.css')) ?>">
+  <?php
+  // The canvas should look like the live store: the active theme prints its storefront styles here
+  // (ashwa_builder_enqueue_styles). Themes that don't hook it get the classic store sheets.
+  if (ashwa_has_action('ashwa_builder_enqueue_styles')) {
+      ashwa_do_action('ashwa_builder_enqueue_styles');
+  } else {
+      echo '<link rel="stylesheet" href="' . e(ashwa_asset('css/vishnuit-tw.css')) . "\">\n";
+      echo '  <link rel="stylesheet" href="' . e(ashwa_asset('css/ashwa-extras.css')) . "\">\n";
+  }
+  if (function_exists('ashwa_theme_settings_css') && ($ashwaSettingsCss = ashwa_theme_settings_css()) !== '') {
+      echo '  <style id="ashwa-theme-settings">' . $ashwaSettingsCss . "</style>\n";
+  }
+  ?>
   <link rel="stylesheet" href="<?= e(ashwa_asset('css/ashwa.css')) ?>">
   <style><?= $themeCss ?></style>
   <link rel="stylesheet" href="<?= e(ashwa_asset('css/elementor-dark.css')) ?>">

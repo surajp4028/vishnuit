@@ -97,3 +97,17 @@ Ashwa/
 ## Brand
 
 Ashwa logo assets: `public/assets/img/ashwa-mark.png` (bluish brand mark), `ashwa-mark.svg`, `ashwa-logo.jpg` (same mark).
+
+## Security configuration
+
+Ashwa installs catalog packages and core releases only after checking the downloaded ZIP against a trusted package identity. An operator can set `ASHWA_TRUSTED_PACKAGES` in the private shop configuration to an associative array mapping `theme/<slug>/<version>`, `plugin/<slug>/<version>`, or `release/ashwa/<version>` to a lowercase SHA-256 digest independently verified with the publisher. Pin a digest before installing its version. Existing activated packages continue to load.
+
+A publisher that supplies detached Ed25519 signatures can use `ASHWA_PACKAGE_PUBLIC_KEY` (base64 raw 32-byte public key). Verification requires PHP sodium. The signed UTF-8 message is the newline-separated sequence `ashwa-v1`, kind, slug, version, lowercase digest, decimal byte length, with no trailing newline. For release downloads redirected to private object storage, configure `ASHWA_PACKAGE_DOWNLOAD_ORIGINS` as an array of exact trusted HTTPS origins. Self-hosted custom ZIP uploads require either a matching digest pin or an explicit owner opt-in via `ASHWA_ALLOW_UNSIGNED_PACKAGES`. Unrestricted PHP packages have the full privileges of the shop process.
+
+Legacy orders become visible in a customer account after verified Google sign-in or successful email OTP recovery with the order email. Guests receive expiring invoice links in the order confirmation email. Configure `ASHWA_RAZORPAY_WEBHOOK_SECRET` in the private shop configuration and subscribe the public shop URL `/api/razorpay-webhook` to `payment.captured` for payment reconciliation after a buyer closes checkout.
+
+Roar takes a database snapshot of the affected pages and settings under a `roar_before_import_` option before committing each demo import. The installer locks when the configuration file exists. Grant the PHP service account read access to configuration and write access to its data directories.
+
+Existing password-based customer accounts must complete email OTP recovery once before linking Google and claiming historical orders. Google accounts using externally hosted mailboxes use email recovery to prove current mailbox ownership.
+
+Paid download attachments and recorded image sizes keep their original file paths for signed order links. Their public URLs are blocked once attached to a product. Apache requires the shipped rules in `public/.htaccess`, including on manual upgrades. Other static hosts and CDNs must enforce the same paid-file restrictions before serving uploads and purge any previously cached paid content.

@@ -82,16 +82,16 @@ function ashwa_marketplace_plugin_categories(): array
 function ashwa_marketplace_seed_themes(): array
 {
     $roarShot = function_exists('ashwa_theme_screenshot_url')
-        ? ashwa_theme_screenshot_url(['slug' => 'vega', 'screenshot' => 'screenshot.png'])
+        ? ashwa_theme_screenshot_url(['slug' => ASHWA_DEFAULT_THEME, 'screenshot' => 'screenshot.png'])
         : ashwa_asset('img/roar-mark.png');
     $roarIcon = function_exists('ashwa_theme_icon_url')
-        ? ashwa_theme_icon_url(['slug' => 'vega', 'icon' => 'icon.png'])
+        ? ashwa_theme_icon_url(['slug' => ASHWA_DEFAULT_THEME, 'icon' => 'icon.png'])
         : $roarShot;
 
     // Only real / bundled themes. Coming-soon placeholders stay out of the directory.
     return [
         [
-            'slug' => 'vega',
+            'slug' => ASHWA_DEFAULT_THEME,
             'name' => 'Roar',
             'version' => '1.0.0',
             'author' => 'Ashwa',
@@ -134,7 +134,9 @@ function ashwa_marketplace_catalog(bool $force = false): array
         try {
             $cached = ashwa_option($cacheKey, null);
             if (is_array($cached) && !empty($cached['fetched_at']) && (time() - (int)$cached['fetched_at']) < $ttl
-                && is_array($cached['plugins'] ?? null) && $cached['plugins'] !== []) {
+                && array_key_exists('plugins', $cached) && is_array($cached['plugins'])
+                && array_key_exists('themes', $cached) && is_array($cached['themes'])) {
+                // Empty plugin lists are valid (seed catalog) and must still cache for 12h.
                 return $cached;
             }
         } catch (Throwable) {
@@ -158,7 +160,7 @@ function ashwa_marketplace_catalog(bool $force = false): array
         return $payload;
     }
 
-    return [
+    $seed = [
         'ok' => true,
         'themes' => ashwa_marketplace_seed_themes(),
         'plugins' => ashwa_marketplace_seed_plugins(),
@@ -166,6 +168,11 @@ function ashwa_marketplace_catalog(bool $force = false): array
         'fetched_at' => time(),
         'notice' => (string)($remote['error'] ?? 'Origin catalog not connected — showing Ashwa seed catalog.'),
     ];
+    try {
+        ashwa_option_set($cacheKey, $seed);
+    } catch (Throwable) {
+    }
+    return $seed;
 }
 
 /**
@@ -174,26 +181,11 @@ function ashwa_marketplace_catalog(bool $force = false): array
 function ashwa_marketplace_fetch_manifest(): array
 {
     $url = ashwa_marketplace_manifest_url();
-    if (!function_exists('curl_init')) {
-        return ['ok' => false, 'error' => 'cURL is required to fetch the catalog.'];
+    $response = ashwa_http_get($url, 8, null, $url);
+    if ($response['status'] !== 200) {
+        return ['ok' => false, 'error' => 'Catalog endpoint unavailable.'];
     }
-    $ch = curl_init($url);
-    if ($ch === false) {
-        return ['ok' => false, 'error' => 'Could not start catalog request.'];
-    }
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_FOLLOWLOCATION => true,
-        CURLOPT_TIMEOUT => 8,
-        CURLOPT_CONNECTTIMEOUT => 4,
-        CURLOPT_HTTPHEADER => ['Accept: application/json', 'User-Agent: Ashwa/' . (defined('ASHWA_VERSION') ? ASHWA_VERSION : '1')],
-    ]);
-    $body = curl_exec($ch);
-    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    if ($body === false || $code < 200 || $code >= 300) {
-        return ['ok' => false, 'error' => 'Catalog endpoint unavailable (' . $code . ').'];
-    }
+    $body = $response['body'];
     $data = json_decode((string)$body, true);
     if (!is_array($data)) {
         return ['ok' => false, 'error' => 'Catalog JSON is invalid.'];

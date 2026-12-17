@@ -6,9 +6,25 @@ declare(strict_types=1);
  *   php -S 127.0.0.1:8080 -t public public/router.php
  */
 
-$uri = urldecode(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
+$uri = rawurldecode(explode('?', (string)($_SERVER['REQUEST_URI'] ?? '/'), 2)[0]);
+if (!str_starts_with($uri, '/') || str_contains($uri, '//') || preg_match('#(?:^|/)\.(?!well-known(?:/|$))#', $uri)) {
+    http_response_code(403);
+    return true;
+}
+if (str_contains($uri, '\\') || preg_match('#(?:^|/)\.{1,2}(?:/|$)|[\x00-\x1f\x7f]#', $uri)
+    || preg_match('#^/uploads/.*\.(?:php[0-9]*|phtml|phar|cgi|pl|sh|py)(?:[./]|$)#i', $uri)) {
+    http_response_code(403);
+    return true;
+}
 $file = __DIR__ . $uri;
 
+if (str_starts_with(strtolower($uri), '/uploads/')) {
+    $guards = dirname(__DIR__) . '/storage/download-guards';
+    if (!is_file($guards . '/.ready') || is_file($guards . '/' . substr($uri, 9))) {
+        http_response_code(403);
+        return true;
+    }
+}
 if ($uri !== '/' && is_file($file)) {
     return false; // serve static
 }
@@ -30,7 +46,7 @@ if ($uri === '/install' || str_starts_with($uri, '/install/')) {
 }
 
 // Seller pages live under public/seller/
-if (str_starts_with($uri, '/seller')) {
+if (preg_match('#^/seller(?:/[a-zA-Z0-9_-]+(?:\.php)?|/)?$#D', $uri)) {
     $sellerPath = __DIR__ . $uri;
     if (is_dir($sellerPath)) {
         $sellerPath = rtrim($sellerPath, '/') . '/index.php';

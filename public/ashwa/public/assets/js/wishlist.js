@@ -2,12 +2,79 @@
  * Wishlist heart toggles + review form (Ashwa port of Vishnuit wishlist-button / product-reviews).
  */
 (function () {
+  if (window.__ASHWA_WISHLIST_JS) return;
+  window.__ASHWA_WISHLIST_JS = true;
   function base() {
     return (window.ASHWA_BASE || "").replace(/\/$/, "");
   }
   function csrf() {
     return window.ASHWA_CSRF || (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
   }
+  var STORE_KEY = "ashwa_wishlist_v1";
+
+  function isCustomer() {
+    return window.ASHWA_CUSTOMER === true || window.ASHWA_CUSTOMER === 1 || window.ASHWA_CUSTOMER === "1";
+  }
+
+  function readStore() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+      if (!Array.isArray(raw)) return [];
+      return raw.filter(function (row) { return row && Number(row.id) > 0; }).slice(0, 100);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeStore(rows) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(rows.slice(0, 100))); } catch (e) {}
+  }
+
+  function guestIds() {
+    return readStore().map(function (row) { return Number(row.id); });
+  }
+
+  function snapshotFromButton(btn, id) {
+    var card = btn.closest("a, [data-wish-card], article") || btn;
+    var img = card.querySelector("img");
+    var href = card.getAttribute("href") || "";
+    var slug = (btn.getAttribute("data-wish-slug") || "").replace(/^.*\/p\//, "").split("?")[0];
+    if (!slug && href.indexOf("/p/") !== -1) slug = decodeURIComponent(href.split("/p/").pop().split("?")[0]);
+    var nameEl = card.querySelector("p.truncate, [data-wish-name]");
+    return {
+      id: id,
+      slug: slug,
+      name: btn.getAttribute("data-wish-name") || (nameEl ? nameEl.textContent.trim() : ""),
+      price: Number(btn.getAttribute("data-wish-price") || 0),
+      image: btn.getAttribute("data-wish-image") || (img ? img.getAttribute("src") : "") || "",
+    };
+  }
+
+  function toggleGuest(btn, id) {
+    var rows = readStore();
+    var at = rows.findIndex(function (row) { return Number(row.id) === id; });
+    var on = at === -1;
+    if (on) rows.unshift(snapshotFromButton(btn, id));
+    else rows.splice(at, 1);
+    writeStore(rows);
+    return on;
+  }
+
+  function mergeGuestToAccount() {
+    if (!isCustomer()) return;
+    var ids = guestIds();
+    if (!ids.length) return;
+    api("/api/wishlist", "POST", { merge: true, ids: ids }).then(function (r) {
+      if (r.ok) writeStore([]);
+    }).catch(function () {});
+  }
+
+  window.AshwaWishlist = {
+    guest: function () { return !isCustomer(); },
+    ids: function () { return guestIds(); },
+    items: function () { return readStore(); },
+  };
+
   function api(path, method, body) {
     var opts = {
       method: method || "GET",
@@ -105,6 +172,12 @@
     icon.classList.add("wish-pop");
     window.setTimeout(function () { icon.classList.remove("wish-pop"); }, 420);
 
+    if (!isCustomer()) {
+      var on = toggleGuest(btn, id);
+      btn.dataset.busy = "0";
+      syncAll(id, on);
+      return;
+    }
     api("/api/wishlist", "POST", { product_id: id }).then(function (r) {
       btn.dataset.busy = "0";
       if (r.status === 401) {
@@ -307,6 +380,10 @@
 
   function refreshHeaderWishCount() {
     if (!document.querySelector("[data-wishlist-count]")) return;
+    if (!isCustomer()) {
+      paintHeaderWishCount(guestIds().length);
+      return;
+    }
     api("/api/wishlist", "GET").then(function (r) {
       if (!r.ok) return;
       var ids = (r.data && r.data.ids) || [];
@@ -314,13 +391,38 @@
     }).catch(function () {});
   }
 
-  // Initial active look for hearts already marked data-on=1
-  document.addEventListener("DOMContentLoaded", function () {
+  function paintHeartsFromGuestStore() {
+    if (isCustomer()) return;
+    var ids = guestIds();
     document.querySelectorAll("[data-wish-toggle]").forEach(function (btn) {
-      paintHeart(btn, btn.getAttribute("data-on") === "1");
+      var id = Number(btn.getAttribute("data-product-id") || 0);
+      paintHeart(btn, ids.indexOf(id) !== -1);
     });
     refreshHeaderWishCount();
-  });
+  }
+
+  function bootHearts() {
+    mergeGuestToAccount();
+    if (isCustomer()) {
+      document.querySelectorAll("[data-wish-toggle]").forEach(function (btn) {
+        paintHeart(btn, btn.getAttribute("data-on") === "1");
+      });
+      refreshHeaderWishCount();
+      return;
+    }
+    paintHeartsFromGuestStore();
+  }
+
+  document.addEventListener("DOMContentLoaded", bootHearts);
+  window.addEventListener("load", paintHeartsFromGuestStore);
+  var heartTries = 0;
+  var heartTimer = window.setInterval(function () {
+    heartTries += 1;
+    if (document.querySelector("[data-wish-toggle]") || heartTries > 40) {
+      window.clearInterval(heartTimer);
+      paintHeartsFromGuestStore();
+    }
+  }, 120);
 
   window.addEventListener("ashwa-wishlist", function (e) {
     var d = e.detail || {};

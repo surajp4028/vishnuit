@@ -21,25 +21,22 @@ const ASHWA_SITE_BACKUP_KEEP = 12;
 
 /**
  * Ensure a directory exists and is writable by the web server (XAMPP daemon / shared hosts).
- * Uses 0775 first, then relaxes to 0777 when the process cannot write (common after CLI-created dirs).
+ * Private backup directories must be writable by the PHP service account.
  */
 function ashwa_site_backup_ensure_dir(string $d): string
 {
     if (!is_dir($d)) {
-        if (!@mkdir($d, 0775, true) && !is_dir($d)) {
+        if (!@mkdir($d, 0700, true) && !is_dir($d)) {
             throw new RuntimeException('Could not create folder: ' . $d);
         }
     }
     if (!is_writable($d)) {
-        @chmod($d, 0775);
-    }
-    if (!is_writable($d)) {
-        @chmod($d, 0777);
+        @chmod($d, 0700);
     }
     if (!is_writable($d)) {
         throw new RuntimeException(
             'Backup folder is not writable by the web server. '
-            . 'Fix permissions on storage/backups (chmod 775 or 777) so Apache can create and delete ZIPs. Path: ' . $d
+            . 'Fix permissions on storage/backups (grant the PHP service account access) so Apache can create and delete ZIPs. Path: ' . $d
         );
     }
     return $d;
@@ -229,17 +226,17 @@ function ashwa_site_backup_step_prepare(): array
     $work = ashwa_site_backup_work_dir(); // throws if not writable
     $job = 'job-' . date('Ymd-His') . '-' . bin2hex(random_bytes(3));
     $dir = $work . '/' . $job;
-    if (!@mkdir($dir, 0775, true) && !is_dir($dir)) {
+    if (!@mkdir($dir, 0700, true) && !is_dir($dir)) {
         // Retry with looser mode (XAMPP daemon vs CLI-owned parent)
-        @chmod($work, 0777);
-        if (!@mkdir($dir, 0777, true) && !is_dir($dir)) {
+        @chmod($work, 0700);
+        if (!@mkdir($dir, 0700, true) && !is_dir($dir)) {
             throw new RuntimeException(
                 'Could not create work folder under storage/backups/site/.work — '
-                . 'web server cannot write there. chmod 777 that folder (or chown to the Apache user).'
+                . 'web server cannot write there. grant the PHP service account access.'
             );
         }
     }
-    @chmod($dir, 0775);
+    @chmod($dir, 0700);
     ashwa_site_backup_ensure_dir($dir . '/uploads');
 
     $manifest = [
@@ -343,7 +340,7 @@ function ashwa_site_backup_copy_uploads(string $src, string $dst, string $rel = 
         return 0;
     }
     if (!is_dir($dst)) {
-        @mkdir($dst, 0775, true);
+        @mkdir($dst, 0755, true);
     }
     foreach (scandir($src) ?: [] as $name) {
         if ($name === '.' || $name === '..') {
@@ -355,6 +352,9 @@ function ashwa_site_backup_copy_uploads(string $src, string $dst, string $rel = 
         $from = $src . '/' . $name;
         $to = $dst . '/' . $name;
         $childRel = $rel === '' ? $name : $rel . '/' . $name;
+        if (is_link($from)) {
+            continue;
+        }
         if (is_dir($from)) {
             $n += ashwa_site_backup_copy_uploads($from, $to, $childRel);
             continue;
@@ -448,7 +448,7 @@ function ashwa_site_backup_step_package(): array
         }
     }
     $zip->close();
-    @chmod($dest, 0666); // so Apache (or later CLI) can delete regardless of who created it
+    @chmod($dest, 0600);
 
     $bytes = (int)@filesize($dest);
     ashwa_site_backup_rm_tree($dir);
@@ -514,6 +514,10 @@ function ashwa_site_backup_extract_zip(string $zipPath): array
     if ($zip->open($zipPath) !== true) {
         throw new RuntimeException('Could not open ZIP — file may be corrupt.');
     }
+    if (!ashwa_archive_ok($zip, 30000, 1073741824, ASHWA_SITE_BACKUP_MAX_BYTES)) {
+        $zip->close();
+        throw new RuntimeException('Unsafe or oversized backup archive.');
+    }
     $hasManifest = $zip->locateName('manifest.json') !== false;
     $hasSql = $zip->locateName('database.sql') !== false;
     if (!$hasManifest || !$hasSql) {
@@ -522,7 +526,7 @@ function ashwa_site_backup_extract_zip(string $zipPath): array
     }
 
     $stage = ashwa_site_backup_work_dir() . '/restore-' . date('Ymd-His') . '-' . bin2hex(random_bytes(3));
-    if (!mkdir($stage, 0775, true) && !is_dir($stage)) {
+    if (!mkdir($stage, 0700, true) && !is_dir($stage)) {
         $zip->close();
         throw new RuntimeException('Could not create restore staging.');
     }
@@ -545,14 +549,13 @@ function ashwa_site_backup_extract_zip(string $zipPath): array
         if ($name !== 'manifest.json' && $name !== 'database.sql' && !str_starts_with($name, 'uploads/')) {
             continue;
         }
-        $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-        if (in_array($ext, ['php', 'phtml', 'phar', 'cgi', 'exe', 'sh', 'bat'], true)) {
+        if (str_contains('/' . $name, '/.') || preg_match('/\.(?:php[0-9]*|phtml|phar|cgi|pl|py|exe|sh|bat)(?:\.|$)/i', $name)) {
             continue;
         }
         $target = $stage . '/' . $name;
         $parent = dirname($target);
         if (!is_dir($parent)) {
-            @mkdir($parent, 0775, true);
+            @mkdir($parent, 0700, true);
         }
         // Stream extract — never eval
         $fp = $zip->getStream($name);
@@ -638,7 +641,19 @@ function ashwa_site_backup_run_sql(string $sql): void
                 $pdo->exec($stmt);
                 continue;
             }
-            $pdo->exec($stmt);
+            try {
+                $pdo->exec($stmt);
+            } catch (Throwable $e) {
+                // 1050: table already exists — drop and retry CREATE (partial restores / missed DROP).
+                $msg = $e->getMessage();
+                if (preg_match('/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`([^`]+)`/i', $stmt, $m)
+                    && (str_contains($msg, '1050') || stripos($msg, 'already exists') !== false)) {
+                    $pdo->exec('DROP TABLE IF EXISTS `' . str_replace('`', '``', $m[1]) . '`');
+                    $pdo->exec($stmt);
+                    continue;
+                }
+                throw $e;
+            }
             continue;
         }
         $buf .= $ch;
@@ -742,7 +757,14 @@ function ashwa_site_backup_restore(string $zipPath, bool $deleteZipAfter = false
     try {
         $sql = (string)file_get_contents($stage . '/database.sql');
         $sql = ashwa_site_backup_rewrite_prefix($sql, $oldPrefix, $newPrefix);
+        $ready = ASHWA_ROOT . '/storage/download-guards/.ready';
+        if (is_file($ready) && !unlink($ready)) {
+            throw new RuntimeException('Could not suspend public media delivery during restore.');
+        }
         ashwa_site_backup_run_sql($sql);
+        ashwa_ensure_schema(true);
+        ashwa_run_migrations();
+        ashwa_exec('UPDATE `' . ashwa_table('users') . '` SET session_ver=?', [random_int(2, 1073741824)]);
 
         $touched = ashwa_site_backup_remap_db($oldUrl, $newUrl);
         // Also remap base_url from manifest if different from site_url
@@ -751,18 +773,13 @@ function ashwa_site_backup_restore(string $zipPath, bool $deleteZipAfter = false
             $touched += ashwa_site_backup_remap_db($oldBase, ashwa_base_url());
         }
 
+        // A restored dump can predate paid media or its migration record.
+        ashwa_index_paid_media();
         $files = ashwa_site_backup_restore_uploads($stage . '/uploads');
 
         // Clear ephemeral tokens (sessions / remember tokens from source machine)
         try {
             ashwa_exec('DELETE FROM `' . ashwa_table('user_tokens') . '`');
-        } catch (Throwable) {
-        }
-
-        // Re-run schema migrate for safety on newer Ashwa
-        try {
-            ashwa_ensure_schema();
-            ashwa_run_migrations();
         } catch (Throwable) {
         }
 
@@ -774,7 +791,7 @@ function ashwa_site_backup_restore(string $zipPath, bool $deleteZipAfter = false
                 [$myEmail]
             );
             if ($u && in_array($u['role'], ['admin', 'seller'], true) && ($u['status'] ?? '') === 'active') {
-                $_SESSION['user_id'] = (int)$u['id'];
+                ashwa_login((int)$u['id'], !empty($_SESSION['remember']));
                 $relogin = false;
             }
         }
@@ -862,13 +879,13 @@ function ashwa_site_backup_delete(string $file): void
         throw new RuntimeException('Backup not found.');
     }
     if (!is_writable($path) && !is_writable($dir)) {
-        @chmod($path, 0666);
-        @chmod($dir, 0777);
+        @chmod($path, 0600);
+        @chmod($dir, 0700);
     }
     if (!@unlink($path)) {
         throw new RuntimeException(
             'Could not delete that backup — folder not writable by the web server. '
-            . 'chmod 666 the ZIP (or 777 storage/backups/site) and try again.'
+            . 'grant the PHP service account access and try again.'
         );
     }
 }

@@ -37,10 +37,11 @@ $skip = [
     'builder', // runtime uses public/builder/*.js — src/node_modules not shipped
     'node_modules',
 ];
-// Drop duplicate theme covers under public/themes (themes/vega is canonical).
+// Drop duplicate theme covers under public/themes (themes/roar is canonical). Never ship stray zips there.
 $skipFiles = [
-    'public/themes/vega/screenshot.png',
-    'public/themes/vega/screenshot.jpg',
+    'public/themes/roar/screenshot.png',
+    'public/themes/roar/screenshot.jpg',
+    'public/themes/testing.zip',
 ];
 $isSkipped = static function (string $rel) use ($skip, $skipFiles): bool {
     if (basename($rel) === '.DS_Store' || str_ends_with($rel, '.log')) {
@@ -84,7 +85,7 @@ foreach (['storage', 'public/uploads'] as $d) {
 $zip->addFromString('ashwa/storage/.htaccess', "Require all denied\n");
 foreach (['ashwa/config/', 'ashwa/storage/', 'ashwa/public/uploads/'] as $dirName) {
     $zip->addEmptyDir(rtrim($dirName, '/'));
-    $zip->setExternalAttributesName($dirName, ZipArchive::OPSYS_UNIX, 040777 << 16);
+    $zip->setExternalAttributesName($dirName, ZipArchive::OPSYS_UNIX, 040755 << 16);
 }
 $zip->addFromString(
     'ashwa/public/uploads/.htaccess',

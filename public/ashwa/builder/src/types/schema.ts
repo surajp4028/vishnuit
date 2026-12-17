@@ -131,6 +131,7 @@ export type WidgetType =
   | 'icons'
   | 'howto'
   | 'instagram'
+  | 'whatsapp'
   | 'marquee'
   | 'categories'
   | 'look'
@@ -146,6 +147,9 @@ export type WidgetType =
   | 'social'
   | 'icon'
   | 'home'
+  | 'banners'
+  | 'story'
+  | 'newsletter'
 
 export type NodeType = 'section' | 'row' | 'column' | WidgetType
 
@@ -187,6 +191,8 @@ export type Boot = {
   storageKey?: string
   title?: string
   status?: 'draft' | 'publish'
+  hasDraft?: boolean
+  hasRevision?: boolean
   api?: string
   csrf?: string
   publicUrl?: string
@@ -199,17 +205,38 @@ export type Boot = {
   look?: string
   theme?: ThemeTokens
   storefront?: {
-    banners?: { image: string; heading?: string; sub?: string; cta?: string; href?: string }[]
+    banners?: { image: string; kicker?: string; heading?: string; sub?: string; cta?: string; href?: string }[]
     highlights?: { icon?: string; title?: string; text?: string }[]
     testimonials?: { name?: string; place?: string; text?: string; rating?: number }[]
     marquee?: string[]
     instagram?: { url: string; handle?: string; images?: string[] } | null
+    whatsapp?: { number: string; href: string; storeName?: string } | null
     interval?: number
     theme?: ThemeTokens
     categories?: { name: string; slug: string; href?: string; img?: string | null; n?: number }[]
     portraits?: { name: string; href?: string; url: string }[]
     offer?: { on?: boolean; maxOff?: number; href?: string; items?: { img?: string | null; off?: number }[] }
     shopUrl?: string
+    subscribeUrl?: string
+    /** Install path, e.g. "/ashwa" — prefixed to site-relative links like /shop. */
+    base?: string
+    wishIds?: number[]
+    /** Live catalog — Products widgets must use this, not mock fashion SKUs. */
+    products?: {
+      id: string
+      title: string
+      category: string
+      price: number
+      compare: number
+      rating: number
+      image: string
+      hover: string
+      excerpt: string
+      created: number
+      featured?: boolean
+      href?: string
+      colors?: string[]
+    }[]
   }
   doc?: PageDoc
 }
@@ -222,11 +249,15 @@ export const WIDGETS: { type: WidgetType; label: string; hint: string; group: st
   { type: 'products', label: 'Products', hint: 'Catalog grid', group: 'Storefront' },
   { type: 'producttabs', label: 'Product tabs', hint: 'Men / Women / Accessories', group: 'Storefront' },
   { type: 'look', label: 'Shop the look', hint: 'Portrait row', group: 'Storefront' },
+  { type: 'banners', label: 'Collection banners', hint: '2–3 big image tiles', group: 'Storefront' },
+  { type: 'story', label: 'Brand story', hint: 'Photo + text', group: 'Storefront' },
   { type: 'categories', label: 'Categories', hint: 'Shop by category', group: 'Storefront' },
   { type: 'offer', label: 'Limited offer', hint: 'Sale banner', group: 'Storefront' },
   { type: 'howto', label: 'How to order', hint: '3 steps', group: 'Storefront' },
   { type: 'instagram', label: 'Instagram', hint: 'Follow grid', group: 'Storefront' },
+  { type: 'whatsapp', label: 'WhatsApp', hint: 'Chat CTA', group: 'Storefront' },
   { type: 'reviews', label: 'Reviews', hint: 'Testimonials', group: 'Conversion' },
+  { type: 'newsletter', label: 'Newsletter', hint: 'Email signup', group: 'Conversion' },
   { type: 'accordion', label: 'Accordion', hint: 'FAQ', group: 'Conversion' },
   { type: 'countdown', label: 'Countdown', hint: 'Timer', group: 'Conversion' },
   { type: 'counter', label: 'Counter', hint: 'Number', group: 'Conversion' },

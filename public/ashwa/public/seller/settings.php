@@ -1196,7 +1196,7 @@ ob_start();
 </form>
 <script>
 (function () {
-  var domain = <?= json_encode($mailDomain, JSON_UNESCAPED_SLASHES) ?>;
+  var domain = <?= json_encode($mailDomain, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
   var suggest = 'noreply@' + domain;
   var presets = {
     hostinger: { host: 'smtp.hostinger.com', port: '465', enc: 'ssl' },

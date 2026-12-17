@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { BuilderProvider } from './store/builderStore'
 import { Studio } from './components/builder/Studio'
 import './index.css'
+import './widgets.css'
 
 const boot = window.__ASHWA_BUILDER__
 const root = document.getElementById('root')

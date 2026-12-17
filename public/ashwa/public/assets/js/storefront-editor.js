@@ -528,7 +528,9 @@
       ? '<video src="' + escapeHtml(imgUrl(b.key)) + '" muted playsinline controls class="aspect-[21/9] w-full bg-black object-cover"></video>'
       : bannerIsVideo(b)
         ? '<p class="px-4 py-8 text-center text-sm text-muted">Video link · ' + escapeHtml(String(b.key || '')) + '</p>'
-        : '<img src="' + escapeHtml(imgUrl(b.key)) + '" alt="" class="aspect-[21/9] w-full object-cover" />';
+        : b.key
+          ? '<img src="' + escapeHtml(imgUrl(b.key)) + '" alt="" class="aspect-[21/9] w-full object-cover" />'
+          : '<div class="grid aspect-[21/9] w-full place-items-center text-sm text-muted">No image yet — upload or pick one below</div>';
     box.appendChild(preview);
 
     var row = document.createElement('div');

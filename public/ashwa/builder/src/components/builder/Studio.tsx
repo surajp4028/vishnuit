@@ -26,6 +26,7 @@ import {
   LayoutTemplate,
   List,
   Lock,
+  MessageCircle,
   Minus,
   Monitor,
   MousePointerClick,
@@ -183,8 +184,22 @@ export function Studio() {
 
 function Header({ note, setNote }: { note: string; setNote: (value: string) => void }) {
   const api = useBuilder()
-  const save = async (action: 'draft' | 'publish') => {
+  // The doc object is replaced on every edit, so comparing it to the last saved one tells us
+  // whether there is unsaved work (undo back to the saved state counts as clean).
+  const savedDoc = useRef(api.state.doc)
+  const dirty = api.state.doc !== savedDoc.current
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = '' // browsers show their own "Leave site? Changes you made may not be saved."
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+  const save = async (action: 'draft' | 'publish' | 'restore') => {
     if (!api.boot.api) return
+    const sending = api.state.doc
     api.dispatch({ type: 'saving', value: 'saving' })
     setNote('')
     try {
@@ -203,20 +218,38 @@ function Header({ note, setNote }: { note: string; setNote: (value: string) => v
           entityType: api.boot.entityType || 'page',
         }),
       })
-      const json = await response.json() as { ok?: boolean; error?: string; status?: string }
+      const json = await response.json() as { ok?: boolean; error?: string; status?: string; hasDraft?: boolean; hasRevision?: boolean }
       if (!response.ok || !json.ok) {
         api.dispatch({ type: 'saving', value: 'error' })
         setNote(json.error || 'Could not save')
         return
       }
+      if (action !== 'restore') savedDoc.current = sending
+      else savedDoc.current = api.state.doc // reloading next: don't prompt
       api.dispatch({ type: 'status', status: json.status === 'publish' ? 'publish' : 'draft' })
       api.dispatch({ type: 'saving', value: 'saved' })
-      setNote(action === 'publish' ? 'Published' : 'Draft saved')
+      if (json.hasDraft != null) api.boot.hasDraft = json.hasDraft
+      if (json.hasRevision != null) api.boot.hasRevision = json.hasRevision
+      setNote(action === 'publish' ? 'Published' : action === 'restore' ? 'Previous version restored' : (api.boot.status === 'publish' ? 'Draft saved — live page unchanged' : 'Draft saved'))
+      if (action === 'restore') window.location.reload()
     } catch {
       api.dispatch({ type: 'saving', value: 'error' })
       setNote('Could not save')
     }
   }
+  // Cmd/Ctrl+S saves a draft (also while typing in a field).
+  const saveRef = useRef(save)
+  saveRef.current = save
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        if (api.state.mode !== 'view') void saveRef.current('draft')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [api.state.mode])
   return (
     <header className="studio-top" style={header}>
       {api.state.saving === 'saving' ? <span style={saveBar} /> : null}
@@ -250,7 +283,12 @@ function Header({ note, setNote }: { note: string; setNote: (value: string) => v
       </button>
       <button type="button" style={ghost} title="Load starter widgets you can edit one by one" onClick={() => api.loadSample()}>Sample</button>
       <span style={{ flex: 1 }} />
-      <span style={{ fontSize: 12, color: note.startsWith('Could') ? '#b42318' : '#667085' }}>{note || api.state.status}</span>
+      {dirty && api.state.saving !== 'saving' && !note.startsWith('Could') ? (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#f5b544' }}><span style={{ width: 6, height: 6, borderRadius: 99, background: '#f5b544' }} />Unsaved changes</span>
+      ) : (
+        <span style={{ fontSize: 12, color: note.startsWith('Could') ? '#b42318' : '#667085' }}>{note || (api.boot.hasDraft && api.state.status === 'publish' ? 'Live + draft' : api.state.status === 'publish' ? 'Published' : 'Draft')}</span>
+      )}
+      {api.boot.hasRevision ? <button type="button" style={ghost} disabled={api.state.saving === 'saving'} onClick={() => save('restore')}>Restore</button> : null}
       <button type="button" style={ghost} disabled={api.state.saving === 'saving'} onClick={() => save('draft')}>Save draft</button>
       <button type="button" style={primary} disabled={api.state.saving === 'saving'} onClick={() => save('publish')}>Publish</button>
       <button type="button" style={iconBtn} title="Export HTML" onClick={() => download('page.html', pageToHtml(api.state.doc), 'text/html')}><Download size={16} /></button>
@@ -363,6 +401,7 @@ const WIDGET_ICONS: Partial<Record<WidgetType, typeof Sparkles>> = {
   icons: Sparkles,
   howto: List,
   instagram: ImageIcon,
+  whatsapp: MessageCircle,
   marquee: Type,
   categories: LayoutTemplate,
   look: ImageIcon,
@@ -377,6 +416,9 @@ const WIDGET_ICONS: Partial<Record<WidgetType, typeof Sparkles>> = {
   progress: Gauge,
   social: Share2,
   icon: Sparkles,
+  banners: LayoutTemplate,
+  story: ImageIcon,
+  newsletter: Bell,
 }
 
 function Layers({ nodes, depth }: { nodes: BuilderNode[]; depth: number }) {
