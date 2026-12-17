@@ -155,6 +155,8 @@ for (const sql of [
   // Fleet auto-update flags on each published zip (schedule stored as UTC).
   "ALTER TABLE ashwa_releases ADD COLUMN auto_update TINYINT(1) NOT NULL DEFAULT 0 AFTER is_latest",
   "ALTER TABLE ashwa_releases ADD COLUMN scheduled_at DATETIME NULL AFTER auto_update",
+  // Ed25519 signature made when the release is published (the key stays off the web server).
+  "ALTER TABLE ashwa_releases ADD COLUMN signature VARCHAR(100) NULL AFTER sha256",
   // Registered self-hosted Ashwa installs (heartbeat + optional force-push endpoint).
   `CREATE TABLE IF NOT EXISTS ashwa_installs (
     id INT AUTO_INCREMENT PRIMARY KEY,

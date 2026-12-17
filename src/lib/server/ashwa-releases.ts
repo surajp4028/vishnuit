@@ -15,7 +15,7 @@ import { signPackage } from "./ashwa-signing";
  */
 
 export type AshwaRelease = {
-  id: number; version: string; changelog: string | null; min_php: string; sha256: string; size: number;
+  id: number; version: string; changelog: string | null; min_php: string; sha256: string; signature?: string | null; size: number;
   storage: "s3" | "local"; file_key: string; is_latest: number;
   auto_update?: number; scheduled_at?: string | null;
   downloads: number; created_at: string;
@@ -104,9 +104,11 @@ export async function createRelease(input: {
   const sched = input.scheduledAtUtc
     ? input.scheduledAtUtc.toISOString().slice(0, 19).replace("T", " ")
     : null;
+  // Signed where the key lives (the publish script on the owner's machine); the web server only serves it.
+  const signature = signPackage("release", "ashwa", input.version, sha256, input.zip.length) ?? null;
   await exec(
-    "INSERT INTO ashwa_releases (version, changelog, min_php, sha256, size, storage, file_key, is_latest, auto_update, scheduled_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-    [input.version, input.changelog || null, input.minPhp, sha256, input.zip.length, storage, key, input.latest ? 1 : 0, auto, sched],
+    "INSERT INTO ashwa_releases (version, changelog, min_php, sha256, signature, size, storage, file_key, is_latest, auto_update, scheduled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+    [input.version, input.changelog || null, input.minPhp, sha256, signature, input.zip.length, storage, key, input.latest ? 1 : 0, auto, sched],
   );
   const row = await releaseByVersion(input.version);
   return { sha256, storage, id: row?.id ?? 0, release: row };
@@ -150,7 +152,7 @@ export function publicJson(r: AshwaRelease, origin: string) {
     released_at: r.created_at, latest: Boolean(Number(r.is_latest)), download_url: download, zip_url: download,
     auto_update: Boolean(Number(r.auto_update ?? 0)),
     scheduled_at: scheduled,
-    signature: signPackage("release", "ashwa", r.version, r.sha256, Number(r.size)),
+    signature: r.signature || signPackage("release", "ashwa", r.version, r.sha256, Number(r.size)),
   };
 }
 
